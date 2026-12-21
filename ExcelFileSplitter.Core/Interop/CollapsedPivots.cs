@@ -69,6 +69,7 @@ public static class CollapsedPivots
                 continue;
             }
 
+            var stopwatch = Stopwatch.StartNew();
             int rowsBefore = RowsOf(table);
             var failed = new List<string>();
             foreach (CollapsedField field in layout.Fields.Reverse())
@@ -77,7 +78,7 @@ public static class CollapsedPivots
 
             if (failed.Count == 0)
                 reporter.Detail($"zwinięto z powrotem tabelę przestawną {layout.Table} " +
-                                $"(wiersze tabeli: {rowsBefore} → {rowsAfter})");
+                                $"(wiersze tabeli: {rowsBefore} → {rowsAfter}, {stopwatch.Elapsed.Text()})");
             else
                 reporter.Warning($"nie udało się zwinąć z powrotem tabeli przestawnej {layout.Table} " +
                                  $"(pola: {string.Join(", ", failed)}; wiersze tabeli: {rowsBefore} → {rowsAfter}) - " +

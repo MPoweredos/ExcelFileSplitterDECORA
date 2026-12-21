@@ -445,6 +445,7 @@ public sealed class PowerPivotSplit : ISplitStrategy
             var stopwatch = Stopwatch.StartNew();
             session.RefreshAllAndWait(workbook, _config.PowerPivot.RefreshPivotCaches, reporter);
 
+            var checking = Stopwatch.StartNew();
             var notRefreshed = ModelSchema.FindTablesNotRefreshed(
                 refreshStarted, ModelSchema.ReadRefreshDates(workbook),
                 _config.PowerPivot.Queries.Select(query => query.Name));
@@ -455,6 +456,8 @@ public sealed class PowerPivotSplit : ISplitStrategy
                     "Sprawdź zapytania w przygotowanym skoroszycie (edytor Power Query).",
                     $"model zgłasza, że nie odświeżyły się tabele: {string.Join(", ", notRefreshed)}",
                     fileWasSaved: false);
+            if (checking.Elapsed >= TimeSpan.FromSeconds(1))
+                reporter.Detail($"sprawdzenie dat odświeżenia w modelu {checking.Elapsed.Text()}");
 
             CollapsedPivots.CollapseBack(workbook, expanded, reporter);
 
