@@ -38,6 +38,7 @@
       }
     ],
     "UseCache": true,
+    "SliceCache": true,
     "RefreshPivotCaches": false,
     "CacheSelfCheck": true,
     "ParamsTable": "Params",

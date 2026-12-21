@@ -12,6 +12,8 @@ public sealed class PowerPivotOptions
 
     public bool UseCache { get; set; }
 
+    public bool SliceCache { get; set; } = true;
+
     public bool RefreshPivotCaches { get; set; }
 
     public bool CacheSelfCheck { get; set; } = true;
