@@ -294,18 +294,52 @@ public class CacheSlicerTests : IDisposable
     }
 
     [Fact]
-    public void DeleteLeftovers_kasuje_wycinki_ktorych_nikt_nie_skasowal()
+    public void DeleteLeftovers_nie_rusza_wycinka_w_uzyciu()
     {
         Klienci();
         using var slicer = new CacheSlicer(Options(Dimension()), _cache);
-        CacheSlice first = slicer.Create("ANNA LEWANDOWSKA");
-        CacheSlice second = slicer.Create("ŁUKASZ DUDZIK");
+        CacheSlice inUse = slicer.Create("ANNA LEWANDOWSKA");
 
         Assert.Equal(0, slicer.DeleteLeftovers());
 
-        Assert.False(Directory.Exists(first.Folder));
-        Assert.False(Directory.Exists(second.Folder));
-        Assert.True(File.Exists(Path.Combine(_cache, "dim_Klienci.csv")));
+        Assert.True(File.Exists(Path.Combine(inUse.Folder, "dim_Klienci.csv")));
+    }
+
+    [Fact]
+    public void Oddany_wycinek_ktorego_nie_dalo_sie_skasowac_kasuje_DeleteLeftovers()
+    {
+        Klienci();
+        using var slicer = new CacheSlicer(Options(Dimension()), _cache);
+        CacheSlice slice = slicer.Create("ANNA LEWANDOWSKA");
+        CacheSlice other = slicer.Create("ŁUKASZ DUDZIK");
+
+        slicer.DeleteDirectory = _ => throw new IOException("plik jest używany");
+        Assert.False(slicer.Delete(slice.Folder));
+        Assert.True(Directory.Exists(slice.Folder));
+
+        slicer.DeleteDirectory = path => Directory.Delete(path, recursive: true);
+        Assert.Equal(0, slicer.DeleteLeftovers());
+
+        Assert.False(Directory.Exists(slice.Folder));
+        Assert.True(Directory.Exists(other.Folder));
+    }
+
+    [Fact]
+    public void Wycinki_z_wielu_watkow_sa_osobne_i_wszystkie_znikaja()
+    {
+        Klienci();
+        string root = Path.Combine(_cache, CacheSlicer.RootFolderName);
+        var slicer = new CacheSlicer(Options(Dimension()), _cache);
+        string[] values = ["ANNA LEWANDOWSKA", "ŁUKASZ DUDZIK", "ANNA LEWANDOWSKA\nŁUKASZ DUDZIK", "__ALL__"];
+
+        CacheSlice[] slices = values.AsParallel().Select(slicer.Create).ToArray();
+
+        Assert.Equal(slices.Length, slices.Select(slice => slice.Folder).Distinct().Count());
+        foreach (CacheSlice slice in slices.Take(2)) Assert.True(slicer.Delete(slice.Folder));
+
+        slicer.Dispose();
+
+        Assert.False(Directory.Exists(root));
     }
 
     [Fact]

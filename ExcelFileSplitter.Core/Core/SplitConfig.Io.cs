@@ -96,6 +96,11 @@ public sealed partial class SplitConfig
         //
         //   "CacheSelfCheck"     po zrzucie zbuduj model z CSV i porównaj z oryginałem.
         //                        Kosztuje jedno odświeżenie, a łapie rozjazd przed podziałem.
+        //   "ParallelFiles"      ile plików odbiorców tworzyć naraz (1-6, domyślnie 1),
+        //                        każdy w osobnym Excelu. Zysk zależy od liczby rdzeni i
+        //                        pamięci, bo każdy Excel trzyma własną kopię modelu.
+        //                        Kontrole i weryfikacja są te same co przy 1.
+        //                        W oknie ustawia go pole "Plików naraz" w ostatnim kroku.
         //   "RefreshPivotCaches" dodatkowy przebieg po cache'ach tabel przestawnych.
         //                        Bardzo wolny, RefreshAll odświeża je samo - włącz tylko,
         //                        gdy w gotowych plikach zobaczysz nieaktualne przestawne.

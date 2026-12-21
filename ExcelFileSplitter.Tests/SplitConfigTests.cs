@@ -109,6 +109,31 @@ public class SplitConfigTests : IDisposable
         Assert.Throws<InvalidOperationException>(config.Validate);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(PowerPivotOptions.MaxParallelFiles + 1)]
+    public void Liczba_plikow_naraz_spoza_zakresu_jest_odrzucana(int parallelFiles)
+    {
+        var config = ValidConfig();
+        config.PowerPivot.ParallelFiles = parallelFiles;
+
+        var error = Assert.Throws<InvalidOperationException>(config.Validate);
+        Assert.Contains("ParallelFiles", error.Message);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(PowerPivotOptions.MaxParallelFiles)]
+    public void Liczba_plikow_naraz_w_zakresie_przechodzi(int parallelFiles)
+    {
+        var config = ValidConfig();
+        config.PowerPivot.ParallelFiles = parallelFiles;
+
+        config.Validate();
+    }
+
     [Fact]
     public void UseCache_bez_CacheFolder_jest_odrzucany()
     {

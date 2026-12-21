@@ -37,7 +37,12 @@ public sealed class CacheSlicer : IDisposable
     private readonly PowerPivotOptions _options;
     private readonly string _cacheFolder;
     private readonly string _root;
-    private readonly List<string> _created = [];
+    private readonly object _gate = new();
+    private readonly HashSet<string> _inUse = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _released = new(StringComparer.Ordinal);
+
+    /// <summary>Do testów: jak kasować folder wycinka.</summary>
+    internal Action<string> DeleteDirectory { get; set; } = path => Directory.Delete(path, recursive: true);
 
     public CacheSlicer(PowerPivotOptions options, string cacheFolder)
     {
@@ -66,7 +71,7 @@ public sealed class CacheSlicer : IDisposable
 
         string folder = Path.Combine(_root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
-        _created.Add(folder);
+        lock (_gate) _inUse.Add(folder);
 
         try
         {
@@ -87,34 +92,42 @@ public sealed class CacheSlicer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Oddaje wycinek: plik, który z niego czytał, jest gotowy. Kasuje go od razu, a jeśli się nie da (np. Power
+    /// Query trzyma jeszcze plik), zostawia go dla <see cref="DeleteLeftovers"/>. Wycinków w użyciu nie rusza nic
+    /// poza tą metodą i <see cref="Dispose"/> - przy kilku plikach naraz inne pliki właśnie z nich czytają.
+    /// </summary>
     public bool Delete(string folder)
     {
         string path = Path.TrimEndingDirectorySeparator(folder);
-        try
+        lock (_gate)
         {
-            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
-            _created.Remove(path);
-            return true;
+            _inUse.Remove(path);
+            _released.Add(path);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
+
+        return TryDelete(path);
     }
 
     /// <summary>
-    /// Kasuje wycinki, których nie dało się skasować wcześniej (np. Power Query trzymało jeszcze plik).
-    /// Zwraca, ile ich zostało.
+    /// Kasuje oddane wycinki, których nie dało się skasować wcześniej. Zwraca, ile ich zostało.
     /// </summary>
     public int DeleteLeftovers()
     {
-        foreach (string folder in _created.ToList()) Delete(folder);
-        return _created.Count;
+        List<string> leftovers;
+        lock (_gate) leftovers = [.. _released];
+
+        foreach (string folder in leftovers) TryDelete(folder);
+
+        lock (_gate) return _released.Count;
     }
 
     public void Dispose()
     {
-        DeleteLeftovers();
+        List<string> all;
+        lock (_gate) all = [.. _inUse, .. _released];
+
+        foreach (string folder in all) TryDelete(folder);
 
         try
         {
@@ -122,6 +135,25 @@ public sealed class CacheSlicer : IDisposable
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+        }
+    }
+
+    private bool TryDelete(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) DeleteDirectory(path);
+            lock (_gate)
+            {
+                _inUse.Remove(path);
+                _released.Remove(path);
+            }
+
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

@@ -13,7 +13,7 @@ public sealed class RefreshNotConfirmedException(string message, string summary,
     public bool FileWasSaved { get; } = fileWasSaved;
 }
 
-public sealed class PowerPivotSplit : ISplitStrategy
+public sealed class PowerPivotSplit : IParallelSplitStrategy
 {
     private readonly SplitConfig _config;
     private readonly IReadOnlyList<string> _allSplitColumnValues;
@@ -23,8 +23,9 @@ public sealed class PowerPivotSplit : ISplitStrategy
     private string? _expandedCopyPath;
     private List<CollapsedPivot> _expandedInCopy = [];
     private CacheSlicer? _slicer;
-    private ExcelSession? _sessionToVerify;
-    private bool _skippedQueriesReported;
+    // Excel, który utworzył plik i czeka, żeby go sprawdzić. Przy kilku plikach naraz każdy wątek ma własny.
+    private readonly ThreadLocal<ExcelSession?> _sessionToVerify = new(trackAllValues: true);
+    private int _skippedQueriesReported;
     private bool _queriesSkippedInCopy;
 
     public PowerPivotSplit(
@@ -116,7 +117,7 @@ public sealed class PowerPivotSplit : ISplitStrategy
             {
                 reporter.Detail($"{ConnectionOnlyQueries.Describe(skipped)} - ustawione raz, w kopii " +
                                 $"({skipping.Elapsed.Text()})");
-                _skippedQueriesReported = true;
+                Interlocked.Exchange(ref _skippedQueriesReported, 1);
             }
 
             workbook.Save();
@@ -139,11 +140,14 @@ public sealed class PowerPivotSplit : ISplitStrategy
         }
     }
 
+    public int FilesAtOnce => _config.PowerPivot.ParallelFiles;
+
+    public void EndWorker(IProgressReporter reporter) => DiscardSessionToVerify(reporter);
+
     public void Dispose()
     {
-        ExcelSession? pending = _sessionToVerify;
-        _sessionToVerify = null;
-        pending?.Dispose();
+        foreach (ExcelSession? pending in _sessionToVerify.Values) pending?.Dispose();
+        _sessionToVerify.Dispose();
 
         _slicer?.Dispose();
         _slicer = null;
@@ -187,18 +191,18 @@ public sealed class PowerPivotSplit : ISplitStrategy
 
     private void DiscardSessionToVerify(IProgressReporter reporter)
     {
-        ExcelSession? pending = _sessionToVerify;
+        ExcelSession? pending = _sessionToVerify.Value;
         if (pending is null) return;
 
-        _sessionToVerify = null;
+        _sessionToVerify.Value = null;
         Close("", pending, workbook: null, reporter);
     }
 
     public IVerificationResult Verify(
         string outputPath, Recipient recipient, SplitEvidence? evidence, IProgressReporter reporter)
     {
-        ExcelSession? sameExcel = _sessionToVerify;
-        _sessionToVerify = null;
+        ExcelSession? sameExcel = _sessionToVerify.Value;
+        _sessionToVerify.Value = null;
 
         if (sameExcel is not null)
         {
@@ -482,7 +486,7 @@ public sealed class PowerPivotSplit : ISplitStrategy
         }
         finally
         {
-            if (keepForVerification) _sessionToVerify = session;
+            if (keepForVerification) _sessionToVerify.Value = session;
             else Close("", session, workbook, reporter);
         }
 
@@ -494,9 +498,8 @@ public sealed class PowerPivotSplit : ISplitStrategy
         var stopwatch = Stopwatch.StartNew();
         List<string> skipped = Com.Or(() => ConnectionOnlyQueries.ExcludeFromRefreshAll(workbook), []);
 
-        if (skipped.Count > 0 && !_skippedQueriesReported)
+        if (skipped.Count > 0 && Interlocked.Exchange(ref _skippedQueriesReported, 1) == 0)
         {
-            _skippedQueriesReported = true;
             reporter.Detail($"{ConnectionOnlyQueries.Describe(skipped)} ({stopwatch.Elapsed.Text()})");
         }
         else if (stopwatch.Elapsed >= TimeSpan.FromSeconds(1))
@@ -507,7 +510,7 @@ public sealed class PowerPivotSplit : ISplitStrategy
 
     private void DescribeModelInFile(string outputPath, IProgressReporter reporter)
     {
-        ExcelSession? session = _sessionToVerify;
+        ExcelSession? session = _sessionToVerify.Value;
         if (session is null) return;
 
         try

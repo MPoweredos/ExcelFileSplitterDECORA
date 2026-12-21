@@ -16,6 +16,11 @@ public sealed class PowerPivotOptions
 
     public bool RefreshPivotCaches { get; set; }
 
+    /// <summary>Ile plików odbiorców tworzyć naraz, każdy w osobnym Excelu. 1 = jeden po drugim.</summary>
+    public int ParallelFiles { get; set; } = 1;
+
+    public const int MaxParallelFiles = 6;
+
     public bool CacheSelfCheck { get; set; } = true;
 
     public string ParamsTable { get; set; } = "Params";
