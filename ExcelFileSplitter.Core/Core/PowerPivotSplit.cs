@@ -25,6 +25,7 @@ public sealed class PowerPivotSplit : ISplitStrategy
     private CacheSlicer? _slicer;
     private ExcelSession? _sessionToVerify;
     private bool _skippedQueriesReported;
+    private bool _queriesSkippedInCopy;
 
     public PowerPivotSplit(
         SplitConfig config, IReadOnlyList<SplitKey> allSplitKeys, IReadOnlyList<ModelTableInfo> referenceTables)
@@ -109,9 +110,19 @@ public sealed class PowerPivotSplit : ISplitStrategy
                 return;
             }
 
+            var skipping = Stopwatch.StartNew();
+            List<string> skipped = Com.Or(() => ConnectionOnlyQueries.ExcludeFromRefreshAll(workbook), []);
+            if (skipped.Count > 0)
+            {
+                reporter.Detail($"{ConnectionOnlyQueries.Describe(skipped)} - ustawione raz, w kopii " +
+                                $"({skipping.Elapsed.Text()})");
+                _skippedQueriesReported = true;
+            }
+
             workbook.Save();
             _expandedCopyPath = path;
             _expandedInCopy = expanded;
+            _queriesSkippedInCopy = true;
             ready = true;
             reporter.Detail($"kopia z rozwiniętymi tabelami gotowa {stopwatch.Elapsed.Text()} - pliki odbiorców " +
                             "powstają z niej i po odświeżeniu tylko zwijają tabele z powrotem");
@@ -227,13 +238,14 @@ public sealed class PowerPivotSplit : ISplitStrategy
 
         string splitValue = CacheSlicer.SplitValueFor(recipient.Keys.Select(key => key.Values[0]));
         CacheSlice? slice = SliceCache(splitValue, reporter);
+        bool fromCopy = _expandedCopyPath is not null;
         try
         {
             for (int attempt = 1; ; attempt++)
             {
                 try
                 {
-                    DateTime refreshStarted = CreateOnce(recipient, outputPath, splitValue, slice, reporter);
+                    DateTime refreshStarted = CreateOnce(recipient, outputPath, splitValue, slice, fromCopy, reporter);
                     CheckQueriesRefreshedInFile(outputPath, refreshStarted, reporter);
                     return null;
                 }
@@ -242,6 +254,18 @@ public sealed class PowerPivotSplit : ISplitStrategy
                     reporter.Warning($"{exception.Summary} - tworzę ten plik jeszcze raz od początku, na nowym " +
                                      "Excelu; jeśli i wtedy się nie potwierdzi, plik dostanie _NIE_WYSYŁAĆ");
                     if (exception.FileWasSaved) DescribeModelInFile(outputPath, reporter);
+                    DiscardSessionToVerify(reporter);
+                }
+                catch (ParamsTableNotFoundException exception) when (attempt == 1)
+                {
+                    reporter.Warning($"w otwartym pliku nie ma tabeli parametrów '{_config.PowerPivot.ParamsTable}' " +
+                                     $"{exception.Opened}; {DescribeFilesAndDisk(outputPath)} - tworzę ten plik " +
+                                     "jeszcze raz" + (fromCopy
+                                         ? ", tym razem wprost z przygotowanego skoroszytu (tabele przestawne " +
+                                           "rozwinie sam)"
+                                         : "") +
+                                     "; jeśli i wtedy się nie uda, plik nie powstanie");
+                    fromCopy = false;
                     DiscardSessionToVerify(reporter);
                 }
             }
@@ -279,33 +303,72 @@ public sealed class PowerPivotSplit : ISplitStrategy
         }
     }
 
+    private string DescribeFilesAndDisk(string outputPath)
+    {
+        static string Size(string? path)
+        {
+            try
+            {
+                return path is not null && File.Exists(path)
+                    ? $"{new FileInfo(path).Length / 1048576.0:0.0} MB"
+                    : "brak pliku";
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return "?";
+            }
+        }
+
+        static string Free(string path)
+        {
+            try
+            {
+                string? root = Path.GetPathRoot(Path.GetFullPath(path));
+                return root is null ? "?" : $"{new DriveInfo(root).AvailableFreeSpace / 1073741824.0:0.0} GB";
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                                  or ArgumentException)
+            {
+                return "?";
+            }
+        }
+
+        return (_expandedCopyPath is null ? "" : $"kopia z rozwiniętymi tabelami {Size(_expandedCopyPath)}, ") +
+               $"przygotowany skoroszyt {Size(_config.WorkbookToProcess())}, wolne miejsce: {Free(outputPath)} " +
+               $"na dysku plików odbiorców, {Free(Path.GetTempPath())} na dysku TEMP";
+    }
+
     private DateTime CreateOnce(
-        Recipient recipient, string outputPath, string splitValue, CacheSlice? slice, IProgressReporter reporter)
+        Recipient recipient, string outputPath, string splitValue, CacheSlice? slice, bool fromCopy,
+        IProgressReporter reporter)
     {
         try
         {
-            return CopyAndProcess(recipient, outputPath, splitValue, slice, reporter);
+            return CopyAndProcess(recipient, outputPath, splitValue, slice, fromCopy, reporter);
         }
         catch (Exception exception) when (Com.SessionIsDead(exception))
         {
             DiscardSessionToVerify(reporter);
             reporter.Warning($"Excel przestał działać w trakcie tworzenia pliku ({exception.Message.Trim()}) - " +
                              "zaczynam ten plik od nowa, na nowym Excelu");
-            return CopyAndProcess(recipient, outputPath, splitValue, slice, reporter);
+            return CopyAndProcess(recipient, outputPath, splitValue, slice, fromCopy, reporter);
         }
     }
 
     private DateTime CopyAndProcess(
-        Recipient recipient, string outputPath, string splitValue, CacheSlice? slice, IProgressReporter reporter)
+        Recipient recipient, string outputPath, string splitValue, CacheSlice? slice, bool fromCopy,
+        IProgressReporter reporter)
     {
+        fromCopy = fromCopy && _expandedCopyPath is not null;
+
         var copying = Stopwatch.StartNew();
-        File.Copy(_expandedCopyPath ?? _config.WorkbookToProcess(), outputPath, overwrite: true);
+        File.Copy(fromCopy ? _expandedCopyPath! : _config.WorkbookToProcess(), outputPath, overwrite: true);
         File.SetAttributes(outputPath, FileAttributes.Normal);
         reporter.Detail($"kopia skoroszytu {copying.Elapsed.Text()}");
 
         try
         {
-            return ProcessInExcel(recipient, outputPath, splitValue, slice, reporter);
+            return ProcessInExcel(recipient, outputPath, splitValue, slice, fromCopy, reporter);
         }
         catch
         {
@@ -341,7 +404,8 @@ public sealed class PowerPivotSplit : ISplitStrategy
         pivots.Where(pivot => recipient.SheetsToKeep.Contains(pivot.Table.Sheet, StringComparer.OrdinalIgnoreCase));
 
     private DateTime ProcessInExcel(
-        Recipient recipient, string outputPath, string splitValue, CacheSlice? slice, IProgressReporter reporter)
+        Recipient recipient, string outputPath, string splitValue, CacheSlice? slice, bool fromCopy,
+        IProgressReporter reporter)
     {
         ExcelSession session = Fresh("", reporter);
 
@@ -370,11 +434,11 @@ public sealed class PowerPivotSplit : ISplitStrategy
             reporter.Detail($"parametry podziału {parameters.Elapsed.Text()}");
 
             ExcelSession.ReleaseUnusedComObjects();
-            SkipConnectionOnlyQueries(workbook, reporter);
+            if (!fromCopy || !_queriesSkippedInCopy) SkipConnectionOnlyQueries(workbook, reporter);
 
-            List<CollapsedPivot> expanded = _expandedCopyPath is null
-                ? CollapsedPivots.ExpandBeforeRefresh(workbook, OnKeptSheets(recipient, _collapsedPivots), reporter)
-                : OnKeptSheets(recipient, _expandedInCopy).ToList();
+            List<CollapsedPivot> expanded = fromCopy
+                ? OnKeptSheets(recipient, _expandedInCopy).ToList()
+                : CollapsedPivots.ExpandBeforeRefresh(workbook, OnKeptSheets(recipient, _collapsedPivots), reporter);
 
             refreshStarted = DateTime.Now;
 
@@ -424,11 +488,18 @@ public sealed class PowerPivotSplit : ISplitStrategy
 
     private void SkipConnectionOnlyQueries(Excel.Workbook workbook, IProgressReporter reporter)
     {
+        var stopwatch = Stopwatch.StartNew();
         List<string> skipped = Com.Or(() => ConnectionOnlyQueries.ExcludeFromRefreshAll(workbook), []);
-        if (skipped.Count == 0 || _skippedQueriesReported) return;
 
-        _skippedQueriesReported = true;
-        reporter.Detail(ConnectionOnlyQueries.Describe(skipped));
+        if (skipped.Count > 0 && !_skippedQueriesReported)
+        {
+            _skippedQueriesReported = true;
+            reporter.Detail($"{ConnectionOnlyQueries.Describe(skipped)} ({stopwatch.Elapsed.Text()})");
+        }
+        else if (stopwatch.Elapsed >= TimeSpan.FromSeconds(1))
+        {
+            reporter.Detail($"sprawdzenie zapytań tylko z połączeniem {stopwatch.Elapsed.Text()}");
+        }
     }
 
     private void DescribeModelInFile(string outputPath, IProgressReporter reporter)
