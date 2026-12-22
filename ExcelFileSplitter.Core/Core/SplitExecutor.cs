@@ -298,7 +298,7 @@ public static class SplitExecutor
     public static ISplitStrategy CreateStrategy(ExcelSession session, SplitConfig config, WorkbookInfo info) =>
         config.Mode == SplitMode.Worksheet
             ? new WorksheetSplit(session, config, info.SplitKeys)
-            : new PowerPivotSplit(config, info.SplitKeys, info.ModelTables);
+            : new PowerPivotSplit(config, info.KeysToLookFor, info.ModelTables);
 
     public static string RejectedPathFor(string outputPath) =>
         Path.Combine(Path.GetDirectoryName(outputPath)!,

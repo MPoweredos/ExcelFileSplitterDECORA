@@ -35,6 +35,8 @@
                          Content="Jeden plik na każdą wartość kolumny podziału" />
             <RadioButton x:Name="TrybGrup" GroupName="Tryb" Checked="Tryb_Changed"
                          Content="Pliki zbiorcze - sam ustalam, które wartości trafiają do którego pliku" />
+            <TextBlock x:Name="ZrodloListy" Foreground="#555555" TextWrapping="Wrap" Margin="0,8,0,0" />
+            <TextBlock x:Name="PozaPlikami" Foreground="#8A5300" TextWrapping="Wrap" Margin="0,4,0,0" />
         </StackPanel>
 
         <DockPanel Grid.Row="2" x:Name="PanelWartosci">

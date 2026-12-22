@@ -7,7 +7,17 @@ public sealed record Recipient(string Name, IReadOnlyList<SplitKey> Keys, IReadO
     public IEnumerable<string> KeyLabels => Keys.Select(key => key.Display);
 }
 
-public sealed record RecipientPlan(List<Recipient> Files, List<string> Problems, List<string> Warnings);
+public sealed record RecipientPlan(List<Recipient> Files, List<string> Problems, List<string> Warnings)
+{
+    /// <summary>Wartości, które są w danych, ale nie ma ich w żadnym pliku.</summary>
+    public List<SplitKey> Unassigned { get; init; } = [];
+
+    /// <summary>Zdanie o wartościach poza plikami; null = każda ma swój plik.</summary>
+    public static string? DescribeUnassigned(IReadOnlyCollection<SplitKey> unassigned, int all) =>
+        unassigned.Count == 0
+            ? null
+            : $"tych wartości nie ma w żadnym pliku ({unassigned.Count} z {all}): {SplitValueChanges.Names(unassigned)}";
+}
 
 public static class Recipients
 {
@@ -21,8 +31,13 @@ public static class Recipients
 
         ReportValuesWithNewLine(plan);
         ReportCollidingFileNames(config, plan);
+
+        plan.Unassigned.AddRange(Unassigned(keysInData, plan.Files.SelectMany(file => file.Keys)));
         return plan;
     }
+
+    public static List<SplitKey> Unassigned(IEnumerable<SplitKey> keysInData, IEnumerable<SplitKey> keysInFiles) =>
+        keysInData.Distinct().Except(keysInFiles).ToList();
 
     private static Dictionary<SplitKey, SplitKey> SpellingFromData(IReadOnlyList<SplitKey> keysInData)
     {

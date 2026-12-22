@@ -30,7 +30,7 @@ public sealed record DataCandidate(
 
 public sealed record SplitKeyCount(SplitKey Key, long? RowCount)
 {
-    public string RowCountLabel => RowCount is null ? "" : $"{RowCount:N0} wierszy";
+    public string RowCountLabel => RowCount?.Rows() ?? "";
 
     public static List<SplitKeyCount> Unknown(IEnumerable<SplitKey> keys) =>
         keys.Select(key => new SplitKeyCount(key, null)).ToList();

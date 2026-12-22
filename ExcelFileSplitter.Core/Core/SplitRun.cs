@@ -50,7 +50,16 @@ public static class SplitRun
         Labelled(runs, run => run.Plan.Problems);
 
     public static List<string> Warnings(IReadOnlyList<PassRun> runs) =>
-        Labelled(runs, run => [.. run.Plan.Warnings, .. WholeTableWarnings(run)]);
+        Labelled(runs, run => [.. run.Plan.Warnings, .. LeftOut(run), .. WholeTableWarnings(run)]);
+
+    /// <summary>Czyje dane nie trafią do żadnego pliku. Osobno, bo okno pokazuje to też w podsumowaniu.</summary>
+    public static List<string> LeftOut(IReadOnlyList<PassRun> runs) => Labelled(runs, LeftOut);
+
+    private static List<string> LeftOut(PassRun run)
+    {
+        string? unassigned = RecipientPlan.DescribeUnassigned(run.Plan.Unassigned, run.Info.SplitKeys.Distinct().Count());
+        return unassigned is null ? run.Info.SplitColumnWarnings : [unassigned, .. run.Info.SplitColumnWarnings];
+    }
 
     private static List<string> WholeTableWarnings(PassRun run)
     {

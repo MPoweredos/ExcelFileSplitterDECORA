@@ -114,6 +114,33 @@ public class RecipientsTests
     }
 
     [Fact]
+    public void Wartosci_spoza_plikow_zbiorczych_sa_wypisane()
+    {
+        var config = Config();
+        config.Groups = [new RecipientGroup { Name = "Polnoc", Values = ["jan kowalski"] }];
+
+        RecipientPlan plan = Recipients.BuildPlan(config, Klucze("Jan Kowalski", "Anna Nowak", "Piotr Zieliński"));
+
+        Assert.Equal(["Anna Nowak", "Piotr Zieliński"], plan.Unassigned.Select(key => key.Display));
+        Assert.Equal(
+            "tych wartości nie ma w żadnym pliku (2 z 3): Anna Nowak, Piotr Zieliński",
+            RecipientPlan.DescribeUnassigned(plan.Unassigned, 3));
+    }
+
+    [Fact]
+    public void Lista_wybranych_wartosci_zostawia_reszte_poza_plikami_a_pusta_nie()
+    {
+        var config = Config();
+        Assert.Empty(Recipients.BuildPlan(config, Klucze("Jan Kowalski", "Anna Nowak")).Unassigned);
+        Assert.Null(RecipientPlan.DescribeUnassigned([], 2));
+
+        config.Values = ["Jan Kowalski"];
+        Assert.Equal(
+            ["Anna Nowak"],
+            Recipients.BuildPlan(config, Klucze("Jan Kowalski", "Anna Nowak")).Unassigned.Select(key => key.Display));
+    }
+
+    [Fact]
     public void Dwa_pliki_o_tej_samej_nazwie_blokuja_start()
     {
         var config = Config();

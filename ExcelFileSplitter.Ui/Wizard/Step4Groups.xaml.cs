@@ -30,8 +30,10 @@ public partial class Step4Groups : UserControl, IWizardStep
 
     public string Title => "Grupy i arkusze";
 
-    public Task EnterAsync()
+    public async Task EnterAsync()
     {
+        await ReadKeysFromCacheAsync();
+
         _filling = true;
         try
         {
@@ -66,8 +68,56 @@ public partial class Step4Groups : UserControl, IWizardStep
         ShowMode();
         PasekPodzialow.Refresh();
         SelectGroup(_groups.FirstOrDefault());
-        return Task.CompletedTask;
+        ShowSource();
+        ShowUnassigned();
     }
+
+    /// <summary>Przy każdym wejściu od nowa, bo cache mógł zostać w międzyczasie przebudowany.</summary>
+    private async Task ReadKeysFromCacheAsync()
+    {
+        SplitConfig config = _host.State.Config;
+        if (config.Mode != SplitMode.PowerPivot) return;
+
+        PassDraft draft = _host.State.CurrentDraft;
+        draft.Cached = CacheValues.PathOf(config) is null
+            ? null
+            : await _host.RunAsync("Czytam odbiorców z cache", (_, reporter) => CacheValues.Read(config, reporter));
+    }
+
+    private void ShowSource()
+    {
+        SplitConfig config = _host.State.Config;
+        PassDraft draft = _host.State.CurrentDraft;
+
+        List<string> lines = draft.Cached is not { } cached
+            ? config.Mode == SplitMode.PowerPivot ? [CacheValues.NotFresh(config)] : []
+            :
+            [
+                $"lista z cache z {cached.BuiltAt:dd.MM.yyyy HH:mm}, wartości: {cached.Keys.Count}" +
+                (draft.Changes.Describe() is { } changed ? $"; {changed}" : ""),
+                .. cached.LeftOut(),
+            ];
+
+        ZrodloListy.Text = string.Join("\n", lines.Select(Sentence));
+        ZrodloListy.Visibility = lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ShowUnassigned()
+    {
+        List<SplitKey> chosen = ChosenKeys(ListaWartosci);
+        string? unassigned = TrybGrup.IsChecked == true
+            ? _groups.Count == 0 ? null : _host.State.CurrentDraft.DescribeUnassigned(KeysInGroups())
+            : chosen.Count == 0 ? null : _host.State.CurrentDraft.DescribeUnassigned(chosen);
+
+        PozaPlikami.Text = unassigned is null ? "" : Sentence(unassigned);
+        PozaPlikami.Visibility = unassigned is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private List<SplitKey> KeysInGroups() => _groups
+        .SelectMany(group => ReferenceEquals(group, _editing) ? ChosenKeys(ListaWartosciGrupy) : group.RequestedKeys())
+        .ToList();
+
+    private static string Sentence(string text) => char.ToUpper(text[0]) + text[1..] + ".";
 
     public void Flush()
     {
@@ -125,19 +175,16 @@ public partial class Step4Groups : UserControl, IWizardStep
         SheetsToKeep = [.. group.SheetsToKeep],
     };
 
-    private List<PickItem> KeyItems(IEnumerable<SplitKey> selected)
-    {
-        var chosen = selected.ToHashSet();
-        return _host.State.Keys
-            .Select(key => new PickItem
-            {
-                Text = key.Display,
-                Note = key.RowCountLabel,
-                IsSelected = chosen.Contains(key.Key),
-                Tag = key.Key,
-            })
-            .ToList();
-    }
+    private List<PickItem> KeyItems(IEnumerable<SplitKey> selected) => _host.State.CurrentDraft
+        .Choices(selected)
+        .Select(choice => new PickItem
+        {
+            Text = choice.Key.Display,
+            Note = choice.Note,
+            IsSelected = choice.IsSelected,
+            Tag = choice.Key,
+        })
+        .ToList();
 
     private static List<SplitKey> ChosenKeys(ItemsControl list) =>
         (list.ItemsSource as IEnumerable<PickItem> ?? [])
@@ -199,6 +246,7 @@ public partial class Step4Groups : UserControl, IWizardStep
     {
         if (_filling) return;
         ShowMode();
+        ShowUnassigned();
     }
 
     private void Grupa_Changed(object sender, SelectionChangedEventArgs e)
@@ -307,7 +355,9 @@ public partial class Step4Groups : UserControl, IWizardStep
 
     private void Ptaszek_Click(object sender, RoutedEventArgs e)
     {
-        if (_filling || _editing is null || TrybGrup.IsChecked != true) return;
+        if (_filling) return;
+        ShowUnassigned();
+        if (_editing is null || TrybGrup.IsChecked != true) return;
 
         RefreshAutoName();
         RefreshFileNamePreview();
@@ -348,6 +398,7 @@ public partial class Step4Groups : UserControl, IWizardStep
         }
 
         SelectGroup(group);
+        ShowUnassigned();
     }
 
     private void Usun_Click(object sender, RoutedEventArgs e)
@@ -370,5 +421,6 @@ public partial class Step4Groups : UserControl, IWizardStep
         }
 
         SelectGroup(_groups.FirstOrDefault());
+        ShowUnassigned();
     }
 }

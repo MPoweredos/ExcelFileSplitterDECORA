@@ -13,8 +13,9 @@ PowerPivot”: https://claude.ai/artifact/8Gx23B9bQN9WzNuQrT58Nm
   `_NIE_WYSYŁAĆ`), `WorksheetSplit` (dane w arkuszu), `PowerPivotSplit` (dane w modelu),
   `WorkbookPreparer` (wstawia do skoroszytu filtry M i przełącznik cache), `ModelCacheBuilder` (zrzut
   modelu do CSV), `FilterPlan` (układa filtry z powiązań modelu; dane czyta dla niego `ModelFactsReader`),
-  `CacheSlicer` (wycinki cache na odbiorcę), `SplitVerifier` (kontrola gotowego pliku), `WorkerExcels`
-  i `ExcelReuse` (Excel każdego wątku i zasady używania go do kilku plików).
+  `CacheValues` (lista odbiorców z cache), `CacheSlicer` (wycinki cache na odbiorcę), `SplitVerifier`
+  (kontrola gotowego pliku), `WorkerExcels` i `ExcelReuse` (Excel każdego wątku i zasady używania go do
+  kilku plików).
 - `ExcelFileSplitter.Core/Interop` – opakowania COM: `ExcelSession`, `Com.Or`/`Com.Try`,
   `CollapsedPivots`, `ConnectionOnlyQueries`, `WorksheetTable`.
 - `ExcelFileSplitter.Ui` – kreator WPF (`Wizard/`), uruchamiany jako `PodzialPlikow.exe`.
@@ -39,6 +40,9 @@ wysyłając log przebiegu.
   tylko przyspieszać i nigdy nie może zawęzić danych bardziej niż filtr.
 - Tabela, której program nie umie zawęzić, nigdy nie przechodzi po cichu: użytkownik potwierdza ją w kroku
   „Kolumna i filtry” (`WholeTables`).
+- Lista odbiorców pochodzi z tych samych danych, z których powstają pliki: przy podziale z cache z CSV
+  (`CacheValues`), a nie z modelu zapisanego w raporcie. Wartości spoza plików program zawsze wypisuje. Wartości,
+  które są już tylko w raporcie, weryfikacja nadal traktuje jako obce (`WorkbookInfo.KeysToLookFor`).
 - Zmiana filtrów w ustawieniach wymaga ponownego przygotowania skoroszytu roboczego. Pilnuje tego znacznik
   ustawień w nagłówku zapytania (`WorkbookPreparer.FindOutdatedQueries`).
 - Wycinek cache jest zawsze nadzbiorem tego, co zostawia filtr M. W razie wątpliwości tabela idzie w

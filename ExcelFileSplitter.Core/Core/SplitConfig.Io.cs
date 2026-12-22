@@ -48,7 +48,9 @@ public sealed partial class SplitConfig
         //
         //   "Values": ["Anna Kowalska", "Piotr Nowak"]
         //       Osobny plik dla każdej wymienionej wartości kolumny podziału.
-        //       Puste Values = plik dla KAŻDEJ wartości występującej w danych.
+        //       Puste Values = plik dla KAŻDEJ wartości występującej w danych. Przy podziale
+        //       z cache liczą się wartości z cache, a nie z modelu zapisanego w raporcie.
+        //       Wartości, których nie ma w żadnym pliku, program wypisze przed podziałem.
         //
         //   "Groups": [
         //     {

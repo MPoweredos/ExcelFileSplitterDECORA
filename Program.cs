@@ -271,7 +271,7 @@ static int RunSplit(SplitConfig config)
         reporter.Step(run.Config.Mode == SplitMode.Worksheet
             ? $"{prefix}{run.FileCount} plik(ów), tryb Worksheet, podział po: " +
               $"{string.Join(" + ", run.Config.SplitColumnNames)}, kombinacji w danych: {run.Info.SplitKeys.Count}"
-            : $"{prefix}{run.FileCount} plik(ów), wartości w modelu: {run.Info.SplitKeys.Count}, " +
+            : $"{prefix}{run.FileCount} plik(ów), wartości w danych: {run.Info.SplitKeys.Count}, " +
               $"cache: {(run.Config.PowerPivot.UseCache ? "TAK" : "nie")}");
 
         if (run.FileCount == 0) continue;

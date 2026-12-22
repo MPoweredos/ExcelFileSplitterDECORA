@@ -13,7 +13,38 @@ public sealed record WorkbookInfo(
     List<SheetDependency> Dependencies,
     List<string> OutdatedQueries,
     List<string> DataProblems,
-    string? DataSheetName);
+    string? DataSheetName)
+{
+    /// <summary>
+    /// Wartości, które są tylko w modelu zapisanym w raporcie, a w świeżych danych już nie. Plików dla nich nie ma,
+    /// ale raport nadal je pamięta (np. w tabelach przestawnych), więc weryfikacja musi ich szukać.
+    /// </summary>
+    public List<SplitKey> KeysOnlyInWorkbook { get; init; } = [];
+
+    /// <summary>Kogo lista odbiorców może nie obejmować i które wiersze nie trafią do nikogo.</summary>
+    public List<string> SplitColumnWarnings { get; init; } = [];
+
+    /// <summary>Wszystkie znane wartości - tych spoza odbiorcy weryfikacja szuka w jego pliku.</summary>
+    public IReadOnlyList<SplitKey> KeysToLookFor => [.. SplitKeys, .. KeysOnlyInWorkbook];
+
+    /// <summary>
+    /// Podstawia odbiorców z cache w miejsce tych z modelu raportu. Bez cache zostaje lista z raportu i ostrzeżenie,
+    /// że może być nieaktualna.
+    /// </summary>
+    public WorkbookInfo WithKeysFromCache(CachedSplitColumn? cached, SplitConfig config)
+    {
+        if (cached is null)
+            return this with { SplitColumnWarnings = SplitKeys.Count > 0 ? [CacheValues.NotFresh(config)] : [] };
+
+        List<SplitKey> fresh = cached.Keys.Select(entry => entry.Key).ToList();
+        return this with
+        {
+            SplitKeys = fresh,
+            KeysOnlyInWorkbook = SplitValueChanges.Between(SplitKeys, fresh).Gone,
+            SplitColumnWarnings = cached.LeftOut(),
+        };
+    }
+}
 
 public static class WorkbookInspector
 {
@@ -37,6 +68,7 @@ public static class WorkbookInspector
 
         List<ModelTableInfo> modelTables;
         var splitKeys = new List<SplitKey>();
+        CachedSplitColumn? cached = null;
 
         using (var model = new ModelQuery(workbook))
         {
@@ -45,10 +77,18 @@ public static class WorkbookInspector
             if (readSplitValues && !string.IsNullOrWhiteSpace(config.PowerPivot.SplitTable) && !string.IsNullOrWhiteSpace(config.SplitColumn))
             {
                 splitKeys = ReadSplitColumnValues(model, config, reporter).Select(value => SplitKey.Of(value)).ToList();
+                cached = CacheValues.Read(config, reporter);
             }
         }
 
-        return new WorkbookInfo(
+        if (cached is not null)
+        {
+            string? changed = SplitValueChanges.Between(splitKeys, cached.Keys.Select(entry => entry.Key)).Describe();
+            reporter.Detail($"odbiorcy z cache z {cached.BuiltAt:yyyy-MM-dd HH\\:mm}: {cached.Keys.Count}" +
+                            (changed is null ? "" : $"; {changed}"));
+        }
+
+        var info = new WorkbookInfo(
             sheets.Select(sheet => sheet.Name).ToList(),
             sheets.Where(sheet => sheet.IsVisible).Select(sheet => sheet.Name).ToList(),
             modelTables,
@@ -59,6 +99,7 @@ public static class WorkbookInspector
             outdatedQueries,
             [],
             null);
+        return info.WithKeysFromCache(cached, config);
     }
 
     private static List<string> ReadSplitColumnValues(ModelQuery model, SplitConfig config, IProgressReporter reporter)

@@ -86,7 +86,7 @@ public partial class Step5Run : UserControl, IWizardStep
             ShowStaleFiles();
         }
 
-        ShowVerdict(blockers, findings);
+        ShowVerdict(blockers, findings, SplitRun.LeftOut(_runs));
     }
 
     public void Flush() { }
@@ -175,14 +175,15 @@ public partial class Step5Run : UserControl, IWizardStep
         StarePliki.Visibility = Visibility.Visible;
     }
 
-    private void ShowVerdict(List<string> blockers, List<string> findings)
+    private void ShowVerdict(List<string> blockers, List<string> findings, List<string> notes)
     {
         bool skipped = _host.State.SkipReadinessCheck;
 
         ListaProblemow.ItemsSource = blockers.Select(text => new ProblemRow(text, Blocking))
             .Concat(findings.Select(text => new ProblemRow(text, skipped ? Advisory : Blocking)))
+            .Concat(notes.Select(text => new ProblemRow($"Uwaga: {text}", Advisory)))
             .ToList();
-        RamkaProblemow.Visibility = blockers.Count + findings.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        RamkaProblemow.Visibility = blockers.Count + findings.Count + notes.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         _readyToStart = blockers.Count == 0 && _planned > 0 && (findings.Count == 0 || skipped);
         ShowSelectionCount();
@@ -199,9 +200,10 @@ public partial class Step5Run : UserControl, IWizardStep
         }
         else if (findings.Count == 0)
         {
-            StanGotowosci.Text = _runs.Count > 1
+            StanGotowosci.Text = (_runs.Count > 1
                 ? $"Gotowe do podziału: {_planned} plik(ów) z {_runs.Count} podziałów."
-                : $"Gotowe do podziału: {_planned} plik(ów).";
+                : $"Gotowe do podziału: {_planned} plik(ów).") +
+                (notes.Count > 0 ? " Przed startem przeczytaj uwagi:" : "");
             StanGotowosci.Foreground = Brushes.DarkGreen;
         }
         else if (skipped)
