@@ -7,12 +7,13 @@
         <StackPanel DockPanel.Dock="Top">
             <TextBlock Style="{StaticResource NaglowekKroku}" Text="Przygotowanie skoroszytu" />
             <TextBlock Style="{StaticResource OpisKroku}"
-                       Text="Ten etap kopiuje raport i wstrzykuje w jego kod M tabele parametrów oraz filtry z sekcji Queries. Oryginał zostaje nietknięty - dalsze etapy pracują wyłącznie na kopii. Trzeba go powtórzyć po każdej zmianie zapytań w raporcie albo w ustawieniach." />
+                       Text="Ten etap kopiuje raport i wstrzykuje w jego kod M tabele parametrów oraz filtry z poprzedniego kroku. Oryginał zostaje nietknięty - dalsze etapy pracują wyłącznie na kopii. Trzeba go powtórzyć po każdej zmianie filtrów albo samego raportu - cache zostaje." />
 
             <Border Background="#F3F3F3" Padding="12" Margin="0,0,0,12">
                 <StackPanel>
                     <TextBlock x:Name="OpisZrodla" TextWrapping="Wrap" Margin="0,0,0,4" />
                     <TextBlock x:Name="OpisRoboczego" TextWrapping="Wrap" />
+                    <TextBlock x:Name="Uwaga" TextWrapping="Wrap" Foreground="#8A5300" Margin="0,6,0,0" Visibility="Collapsed" />
                 </StackPanel>
             </Border>
 

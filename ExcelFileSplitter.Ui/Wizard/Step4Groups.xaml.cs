@@ -28,7 +28,7 @@ public partial class Step4Groups : UserControl, IWizardStep
         PasekPodzialow.Added += () => _host.GoToStep<Step3Column>();
     }
 
-    public string Title => "4. Grupy i arkusze";
+    public string Title => "Grupy i arkusze";
 
     public Task EnterAsync()
     {

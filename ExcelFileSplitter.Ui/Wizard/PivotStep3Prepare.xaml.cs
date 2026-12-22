@@ -19,7 +19,7 @@ public partial class PivotStep3Prepare : UserControl, IWizardStep
         ListaLogu.ItemsSource = _host.LogLines;
     }
 
-    public string Title => "3. Przygotowanie";
+    public string Title => "Przygotowanie";
 
     public Task EnterAsync()
     {
@@ -39,6 +39,11 @@ public partial class PivotStep3Prepare : UserControl, IWizardStep
                 "Nie ma jeszcze skoroszytu roboczego - kliknij \"Przygotuj skoroszyt\". " +
                 "Bez niego dalsze etapy pracowałyby na nieprzygotowanym raporcie.");
 
+        if (MatchesSettings(config) == false)
+            return Task.FromResult<string?>(
+                "Skoroszyt roboczy ma inne filtry niż wybrane w poprzednim kroku - kliknij \"Przygotuj ponownie\". " +
+                "O zawartości plików decydują filtry z tego skoroszytu.");
+
         return Task.FromResult<string?>(null);
     }
 
@@ -54,7 +59,29 @@ public partial class PivotStep3Prepare : UserControl, IWizardStep
                                  ? $"   (istnieje, z {File.GetLastWriteTime(prepared):yyyy-MM-dd HH:mm})"
                                  : "   (jeszcze nie istnieje)");
 
+        string? reason = !exists ? null
+            : MatchesSettings(config) == false ? "Skoroszyt roboczy ma inne filtry niż wybrane w poprzednim kroku - przygotuj go ponownie."
+            : File.GetLastWriteTimeUtc(prepared) < File.GetLastWriteTimeUtc(config.SourceWorkbook)
+                ? "Raport był zapisywany po przygotowaniu skoroszytu roboczego. Jeśli coś się w nim zmieniło, przygotuj go ponownie."
+                : null;
+        Uwaga.Text = reason ?? "";
+        Uwaga.Visibility = reason is null ? Visibility.Collapsed : Visibility.Visible;
+
         PrzyciskPrzygotuj.Content = exists ? "Przygotuj ponownie" : "Przygotuj skoroszyt";
+    }
+
+    /// <summary>Null = z pliku nie da się tego odczytać; wtedy sprawdzi to Excel w podsumowaniu.</summary>
+    private static bool? MatchesSettings(SplitConfig config)
+    {
+        try
+        {
+            return WorkbookPreparer.FileMatchesSettings(config.PreparedWorkbookPath(), config);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException
+                                              or FormatException or System.Xml.XmlException)
+        {
+            return null;
+        }
     }
 
     private async void Przygotuj_Click(object sender, RoutedEventArgs e)

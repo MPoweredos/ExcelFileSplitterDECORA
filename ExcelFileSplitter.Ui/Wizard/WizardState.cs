@@ -66,6 +66,27 @@ public sealed class WizardState
         else if (template.Contains("{name}")) Config.FileNameTemplate = template.Replace("{name}", "{podzial}_{name}");
     }
 
+    /// <summary>Kolumna podziału w trybie modelu. Inna kolumna ma inne wartości, więc wybór plików zaczyna się od nowa.</summary>
+    public void UseSplitColumn(string table, string column)
+    {
+        SplitPass pass = CurrentPass;
+        bool same = string.Equals(Config.PowerPivot.SplitTable, table, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(pass.SplitColumn, column, StringComparison.OrdinalIgnoreCase);
+
+        Config.PowerPivot.SplitTable = table;
+        pass.SplitColumn = column;
+        pass.SplitColumns = [];
+
+        if (!same)
+        {
+            pass.Values = [];
+            pass.Keys = [];
+            pass.Groups = [];
+        }
+
+        ApplyToConfig();
+    }
+
     public void ForgetKeys()
     {
         foreach (PassDraft draft in Drafts) draft.Keys = [];

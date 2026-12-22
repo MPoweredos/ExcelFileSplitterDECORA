@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using ExcelFileSplitter.Interop;
@@ -9,11 +10,73 @@ public static class WorkbookPreparer
 {
     public const string Version = "v3";
 
-    private static readonly string WrapperHeader =
-        $"// [ExcelFileSplitter {Version}] zapytanie przygotowane automatycznie - nie edytuj tego nagłówka";
+    private const string VersionMark = $"[ExcelFileSplitter {Version}]";
+
+    private const string SettingsMarkStart = "[ustawienia ";
+
+    private const string WrapperHeader = $"// {VersionMark} zapytanie przygotowane automatycznie - nie edytuj tego nagłówka";
 
     public static bool IsPreparedByCurrentVersion(string formula) =>
-        formula.Contains($"[ExcelFileSplitter {Version}]", StringComparison.Ordinal);
+        formula.Contains(VersionMark, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Zapytania, których filtr w skoroszycie roboczym nie zgadza się z ustawieniami. O zawartości plików decyduje
+    /// filtr ze skoroszytu, więc po zmianie ustawień trzeba go przygotować ponownie.
+    /// </summary>
+    /// <param name="formulas">Kod M zapytań skoroszytu roboczego według nazw.</param>
+    public static List<string> FindOutdatedQueries(SplitConfig config, IReadOnlyDictionary<string, string?> formulas)
+    {
+        var outdated = new List<string>();
+        foreach (QuerySpec query in config.PowerPivot.Queries)
+        {
+            if (!formulas.TryGetValue(query.Name, out string? formula)) outdated.Add($"{query.Name} (brak zapytania)");
+            else if (formula is null || !IsPreparedByCurrentVersion(formula)) outdated.Add(query.Name);
+            else if (!MatchesSettings(formula, config, query)) outdated.Add($"{query.Name} (inny filtr niż w ustawieniach)");
+        }
+
+        foreach ((string name, string? formula) in formulas)
+            if (formula is not null && IsPreparedByCurrentVersion(formula)
+                && !config.PowerPivot.Queries.Any(query => string.Equals(query.Name, name, StringComparison.OrdinalIgnoreCase)))
+                outdated.Add($"{name} (ma filtr, którego nie ma w ustawieniach)");
+
+        return outdated;
+    }
+
+    /// <summary>To samo dla samego pliku, bez uruchamiania Excela. Null = z pliku nie da się tego odczytać.</summary>
+    public static bool? FileMatchesSettings(string preparedPath, SplitConfig config)
+    {
+        string? code = MashupPackage.Find(preparedPath) is { } mashup ? MashupPackage.ReadCode(mashup) : null;
+        if (code is null) return null;
+
+        int prepared = Regex.Count(code, Regex.Escape(VersionMark));
+        return prepared == config.PowerPivot.Queries.Count
+               && config.PowerPivot.Queries.All(query => MatchesSettings(code, config, query));
+    }
+
+    private static bool MatchesSettings(string code, SplitConfig config, QuerySpec query)
+    {
+        if (code.Contains(SettingsMark(config, query), StringComparison.Ordinal)) return true;
+
+        // Skoroszyty przygotowane, zanim nagłówek dostał znacznik ustawień, porównujemy po treści.
+        const string original = "\u0001";
+        string[] ends = WithoutSpaces(BuildWrappedFormula(config, query, original)[WrapperHeader.Length..])
+            .Split(original, 2);
+        string start = ends[0][(ends[0].IndexOf(']') + 1)..];
+        string all = WithoutSpaces(code);
+        int at = all.IndexOf(start, StringComparison.Ordinal);
+        return at >= 0 && all.IndexOf(ends[1], at + start.Length, StringComparison.Ordinal) >= 0
+               && !code.Contains(SettingsMarkStart, StringComparison.Ordinal);
+    }
+
+    private static string WithoutSpaces(string text) => Regex.Replace(text, @"\s+", "");
+
+    private static string SettingsMark(SplitConfig config, QuerySpec query)
+    {
+        string settings = string.Join('\u0001',
+            query.Name.Trim().ToUpperInvariant(), BuildSource(config, query, ""), BuildFilterExpression(config, query),
+            config.PowerPivot.SplitParamName, config.PowerPivot.ParamsTable);
+        return $"{SettingsMarkStart}{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(settings.Replace("\r\n", "\n"))))[..12]}]";
+    }
 
     public static string PrepareWorkbook(ExcelSession session, SplitConfig config, IProgressReporter reporter)
     {
@@ -184,28 +247,23 @@ public static class WorkbookPreparer
     internal static string BuildWrappedFormula(SplitConfig config, QuerySpec querySpec, string originalFormula)
     {
         var formula = new StringBuilder();
-        formula.AppendLine(WrapperHeader);
+        formula.AppendLine($"{WrapperHeader} {SettingsMark(config, querySpec)}");
         formula.AppendLine("let");
         formula.AppendLine($"    __splitValue = fnParam({MText(config.PowerPivot.SplitParamName)}),");
-
-        if (querySpec.Cache)
-        {
-            formula.AppendLine($"    __source = if fnParam({MText(config.PowerPivot.UseCacheParamName)}) = \"1\" then fnCache({MText(querySpec.Name)}) else (");
-            formula.AppendLine(IndentBlock(originalFormula));
-            formula.AppendLine("    ),");
-        }
-        else
-        {
-            formula.AppendLine("    __source = (");
-            formula.AppendLine(IndentBlock(originalFormula));
-            formula.AppendLine("    ),");
-        }
-
+        formula.AppendLine(BuildSource(config, querySpec, originalFormula));
         formula.AppendLine("    __result =");
         formula.AppendLine(BuildFilterExpression(config, querySpec));
         formula.AppendLine("in");
         formula.Append("    __result");
         return formula.ToString();
+    }
+
+    private static string BuildSource(SplitConfig config, QuerySpec querySpec, string originalFormula)
+    {
+        string choice = querySpec.Cache
+            ? $"if fnParam({MText(config.PowerPivot.UseCacheParamName)}) = \"1\" then fnCache({MText(querySpec.Name)}) else ("
+            : "(";
+        return string.Join(Environment.NewLine, $"    __source = {choice}", IndentBlock(originalFormula), "    ),");
     }
 
     private static string BuildFilterExpression(SplitConfig config, QuerySpec querySpec)

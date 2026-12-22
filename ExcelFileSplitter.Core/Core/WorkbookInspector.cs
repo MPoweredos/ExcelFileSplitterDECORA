@@ -33,7 +33,7 @@ public static class WorkbookInspector
         List<string> queryNames = PowerQuery.ListQueryNames(workbook);
         Dictionary<string, string> sheetsWithModelTables = SheetDependencies.FindSheetsWithModelTables(workbook);
         List<SheetDependency> dependencies = SheetDependencies.FindDependencies(workbook);
-        List<string> outdatedQueries = FindOutdatedQueries(workbook, config, queryNames);
+        List<string> outdatedQueries = WorkbookPreparer.FindOutdatedQueries(config, PowerQuery.ReadFormulas(workbook));
 
         List<ModelTableInfo> modelTables;
         var splitKeys = new List<SplitKey>();
@@ -59,26 +59,6 @@ public static class WorkbookInspector
             outdatedQueries,
             [],
             null);
-    }
-
-    private static List<string> FindOutdatedQueries(Excel.Workbook workbook, SplitConfig config, List<string> queryNames)
-    {
-        var outdated = new List<string>();
-        foreach (QuerySpec querySpec in config.PowerPivot.Queries)
-        {
-            if (!queryNames.Contains(querySpec.Name, StringComparer.OrdinalIgnoreCase))
-            {
-                outdated.Add($"{querySpec.Name} (brak zapytania)");
-                continue;
-            }
-            try
-            {
-                if (!WorkbookPreparer.IsPreparedByCurrentVersion(PowerQuery.GetFormula(workbook, querySpec.Name)))
-                    outdated.Add(querySpec.Name);
-            }
-            catch { outdated.Add(querySpec.Name); }
-        }
-        return outdated;
     }
 
     private static List<string> ReadSplitColumnValues(ModelQuery model, SplitConfig config, IProgressReporter reporter)

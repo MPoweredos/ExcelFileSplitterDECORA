@@ -132,10 +132,9 @@ public partial class MainWindow : Window, IWizardHost
             [
                 _start,
                 new PivotStep1Files(this),
-                new PivotStep2Queries(this),
+                new PivotStep2Filters(this),
                 new PivotStep3Prepare(this),
                 new PivotStep4Cache(this),
-                new PivotStep5Column(this),
                 new Step4Groups(this),
                 new Step5Run(this),
             ];
@@ -296,7 +295,7 @@ public partial class MainWindow : Window, IWizardHost
 
         ListaKrokow.ItemsSource = _steps
             .Select((item, i) => new StepLabel(
-                item.Title + (State.SkipFileReview && i > 0 && i < _steps.Count - 1 ? "   (pominięty)" : ""),
+                (i > 0 ? $"{i}. " : "") + item.Title + (State.SkipFileReview && i > 0 && i < _steps.Count - 1 ? "   (pominięty)" : ""),
                 i == _index))
             .ToList();
 

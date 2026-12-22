@@ -17,7 +17,7 @@ public partial class Step1File : UserControl, IWizardStep
         InitializeComponent();
     }
 
-    public string Title => "1. Plik do podziału";
+    public string Title => "Plik do podziału";
 
     public Task EnterAsync()
     {

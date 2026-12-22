@@ -12,7 +12,8 @@ PowerPivot”: https://claude.ai/artifact/8Gx23B9bQN9WzNuQrT58Nm
 - `ExcelFileSplitter.Core/Core` – logika podziału: `SplitExecutor` (pętla po odbiorcach, kwarantanna
   `_NIE_WYSYŁAĆ`), `WorksheetSplit` (dane w arkuszu), `PowerPivotSplit` (dane w modelu),
   `WorkbookPreparer` (wstawia do skoroszytu filtry M i przełącznik cache), `ModelCacheBuilder` (zrzut
-  modelu do CSV), `CacheSlicer` (wycinki cache na odbiorcę), `SplitVerifier` (kontrola gotowego pliku), `WorkerExcels`
+  modelu do CSV), `FilterPlan` (układa filtry z powiązań modelu; dane czyta dla niego `ModelFactsReader`),
+  `CacheSlicer` (wycinki cache na odbiorcę), `SplitVerifier` (kontrola gotowego pliku), `WorkerExcels`
   i `ExcelReuse` (Excel każdego wątku i zasady używania go do kilku plików).
 - `ExcelFileSplitter.Core/Interop` – opakowania COM: `ExcelSession`, `Com.Or`/`Com.Try`,
   `CollapsedPivots`, `ConnectionOnlyQueries`, `WorksheetTable`.
@@ -36,6 +37,10 @@ wysyłając log przebiegu.
 
 - O zawartości pliku decyduje filtr M w zapytaniu. Wszystko inne (wycinki cache, kopia bazowa) może
   tylko przyspieszać i nigdy nie może zawęzić danych bardziej niż filtr.
+- Tabela, której program nie umie zawęzić, nigdy nie przechodzi po cichu: użytkownik potwierdza ją w kroku
+  „Kolumna i filtry” (`WholeTables`).
+- Zmiana filtrów w ustawieniach wymaga ponownego przygotowania skoroszytu roboczego. Pilnuje tego znacznik
+  ustawień w nagłówku zapytania (`WorkbookPreparer.FindOutdatedQueries`).
 - Wycinek cache jest zawsze nadzbiorem tego, co zostawia filtr M. W razie wątpliwości tabela idzie w
   całości (twarde dowiązanie albo kopia).
 - Każdy plik przechodzi kontrolę odświeżenia (daty w modelu i zapis odświeżenia w DataMashup) oraz

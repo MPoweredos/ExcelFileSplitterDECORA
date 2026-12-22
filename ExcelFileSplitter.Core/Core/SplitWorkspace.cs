@@ -234,11 +234,36 @@ public sealed class SplitWorkspace : IDisposable
             : RetryOnFreshExcel(() => OpenWorkbookCore(path, reporter, findDataCandidates), reporter);
     }
 
-    public List<SplitKey> ReadModelValues(string table, string column, IProgressReporter reporter) =>
+    /// <summary>Otwiera oryginalny raport i czyta z niego to, z czego układa się filtry.</summary>
+    public (WorkbookOutline Outline, ModelFacts Facts) ReadModel(string path, IProgressReporter reporter) =>
+        RetryOnFreshExcel(() =>
+        {
+            WorkbookOutline outline = OpenWorkbookCore(path, reporter, findDataCandidates: false);
+            return (outline, ModelFactsReader.Read(OpenedWorkbook, outline.Path, reporter));
+        }, reporter);
+
+    /// <summary>
+    /// Wartości kolumny podziału i tabele, które mają kolumnę o tej samej nazwie, ale bez ani jednej wspólnej
+    /// wartości - to inna kolumna i filtr zostawiłby taką tabelę pustą.
+    /// </summary>
+    public (List<SplitKey> Values, HashSet<string> OnlyNameInCommon) ReadSplitColumn(
+        ModelFacts facts, string table, string column, IProgressReporter reporter) =>
         RetryOnFreshExcel(() =>
         {
             using var model = new ModelQuery(OpenedWorkbook);
-            return model.ReadDistinctValues(table, column).Select(value => SplitKey.Of(value)).ToList();
+            List<string> values = model.ReadDistinctValues(table, column);
+            var wanted = new HashSet<string>(values, StringComparer.Ordinal);
+
+            var onlyName = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ReportTable other in facts.Tables)
+            {
+                if (!other.InModel || ModelFacts.Same(other.Name, table) || !facts.CanFilterBy(other, column)) continue;
+
+                List<string>? otherValues = Com.Or<List<string>?>(() => model.ReadDistinctValues(other.Name, column), null);
+                if (otherValues is not null && !otherValues.Any(wanted.Contains)) onlyName.Add(other.Name);
+            }
+
+            return (values.Select(value => SplitKey.Of(value)).ToList(), onlyName);
         }, reporter);
 
     public string Prepare(SplitConfig config, IProgressReporter reporter) => Do(() =>
@@ -267,9 +292,16 @@ public sealed class SplitWorkspace : IDisposable
         }
     }
 
-    public List<PassRun> InspectAll(SplitConfig config, IProgressReporter reporter, bool readSplitValues = true) =>
-        Do(() => SplitRun.PlanAll(
+    public List<PassRun> InspectAll(SplitConfig config, IProgressReporter reporter, bool readSplitValues = true)
+    {
+        // W trybie modelu wcześniejsze kroki czytają oryginalny raport, a dzielimy skoroszyt roboczy.
+        if (config.Mode == SplitMode.PowerPivot
+            && !string.Equals(WorkbookPath, config.WorkbookToProcess(), StringComparison.OrdinalIgnoreCase))
+            OpenForProcessing(config, reporter);
+
+        return Do(() => SplitRun.PlanAll(
             config, (forPass, reuse) => Inspect(forPass, reporter, readSplitValues, reuse), reporter));
+    }
 
     public List<SplitOutcome> Split(
         IReadOnlyList<PassRun> runs,

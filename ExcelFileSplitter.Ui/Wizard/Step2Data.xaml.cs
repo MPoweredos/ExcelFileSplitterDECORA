@@ -18,7 +18,7 @@ public partial class Step2Data : UserControl, IWizardStep
         InitializeComponent();
     }
 
-    public string Title => "2. Gdzie są dane";
+    public string Title => "Gdzie są dane";
 
     public Task EnterAsync()
     {

@@ -7,8 +7,9 @@ public static class Preflight
         var problems = new List<string>();
 
         if (info.OutdatedQueries.Count > 0)
-            problems.Add("skoroszyt nie jest przygotowany bieżącą wersją aplikacji (zapytania: " +
-                         string.Join(", ", info.OutdatedQueries) + ") - uruchom `prepare`, a potem `cache`");
+            problems.Add("skoroszyt roboczy nie pasuje do ustawień albo do tej wersji programu (zapytania: " +
+                         string.Join(", ", info.OutdatedQueries) + ") - przygotuj go ponownie (krok „Przygotowanie”, " +
+                         "a w wersji konsolowej `prepare`)");
 
         problems.AddRange(info.DataProblems);
 

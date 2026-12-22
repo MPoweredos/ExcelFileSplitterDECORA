@@ -50,7 +50,18 @@ public static class SplitRun
         Labelled(runs, run => run.Plan.Problems);
 
     public static List<string> Warnings(IReadOnlyList<PassRun> runs) =>
-        Labelled(runs, run => run.Plan.Warnings);
+        Labelled(runs, run => [.. run.Plan.Warnings, .. WholeTableWarnings(run)]);
+
+    private static List<string> WholeTableWarnings(PassRun run)
+    {
+        if (run.Config.Mode != SplitMode.PowerPivot) return [];
+
+        List<string> whole = run.Config.PowerPivot.UnconfirmedWholeTables(run.Info.ModelTables.Select(table => table.Name));
+        return whole.Count == 0
+            ? []
+            : [$"każdy plik dostanie w całości tabele modelu: {string.Join(", ", whole)} - ustawienia nic o nich nie mówią. " +
+               "Sprawdź je w kroku „Kolumna i filtry”"];
+    }
 
     public static List<string> Readiness(IReadOnlyList<PassRun> runs) =>
         Labelled(runs, run => Preflight.FindProblems(run.Info, run.Config, run.Plan.Files));

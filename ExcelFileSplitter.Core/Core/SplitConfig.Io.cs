@@ -76,6 +76,19 @@ public sealed partial class SplitConfig
         //
         // Poniższe ustawienia siedzą wewnątrz "PowerPivot": { ... }.
         //
+        // FILTRY - "Queries" i "WholeTables":
+        //
+        //   "Queries"         które zapytanie Power Query filtrować i po czym. Okno wypełnia tę
+        //                     sekcję samo z powiązań w modelu (krok "Kolumna i filtry"), więc
+        //                     ręcznie trzeba ją pisać tylko dla wersji konsolowej.
+        //                     FilterColumn bez KeyFrom = zostają wiersze z wartością odbiorcy.
+        //                     FilterColumn z KeyFrom   = zostają wiersze, których FilterColumn
+        //                     jest w kolumnie Column już przefiltrowanego zapytania Query.
+        //                     Bez FilterColumn         = zapytanie nie jest filtrowane.
+        //   "WholeTables"     tabele, o których potwierdzono, że każdy odbiorca może je dostać
+        //                     w całości (np. kalendarz). O tabelach modelu, których nie ma ani
+        //                     tu, ani w Queries, program ostrzega przed podziałem.
+        //
         // CACHE - pięć różnych ustawień o podobnej nazwie:
         //
         //   "UseCache"        czy PODZIAŁ ma czytać dane z plików CSV zamiast ze źródeł.
@@ -152,6 +165,7 @@ public sealed partial class SplitConfig
                 },
                 new QuerySpec { Name = "dim_Produkty", Cache = true },
             ],
+            WholeTables = ["dim_Produkty"],
         },
     };
 }

@@ -10,6 +10,9 @@ public sealed class PowerPivotOptions
 
     public List<QuerySpec> Queries { get; set; } = [];
 
+    /// <summary>Tabele, o których użytkownik potwierdził, że każdy odbiorca może je dostać w całości.</summary>
+    public List<string> WholeTables { get; set; } = [];
+
     public bool UseCache { get; set; }
 
     public bool SliceCache { get; set; } = true;
@@ -53,5 +56,14 @@ public sealed class PowerPivotOptions
                 tables.Add(query.Name.Trim());
 
         return tables;
+    }
+
+    /// <summary>Tabele modelu, które trafią w całości do każdego pliku, choć nikt tego nie potwierdził.</summary>
+    public List<string> UnconfirmedWholeTables(IEnumerable<string> modelTables)
+    {
+        var known = new HashSet<string>(
+            WholeTables.Concat(Queries.Select(query => query.Name)).Append(SplitTable).Select(name => name.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+        return modelTables.Where(table => !known.Contains(table.Trim())).ToList();
     }
 }

@@ -38,7 +38,7 @@ public partial class Step5Run : UserControl, IWizardStep
         PolePlikowNaExcel.ItemsSource = Enumerable.Range(1, PowerPivotOptions.MaxFilesPerExcel).ToList();
     }
 
-    public string Title => "5. Podsumowanie i podział";
+    public string Title => "Podsumowanie i podział";
 
     public async Task EnterAsync()
     {

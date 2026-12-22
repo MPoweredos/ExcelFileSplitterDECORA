@@ -17,7 +17,7 @@ public partial class PivotStep1Files : UserControl, IWizardStep
         InitializeComponent();
     }
 
-    public string Title => "1. Plik i foldery";
+    public string Title => "Plik i foldery";
 
     public Task EnterAsync()
     {

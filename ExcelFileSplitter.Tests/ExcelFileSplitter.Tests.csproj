@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Stan kreatora nie dotyka WPF, więc da się go testować bez okna. -->
+    <Compile Include="..\ExcelFileSplitter.Ui\Wizard\WizardState.cs" Link="WizardState.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\ExcelFileSplitter.Core\ExcelFileSplitter.Core.csproj" />
   </ItemGroup>
 

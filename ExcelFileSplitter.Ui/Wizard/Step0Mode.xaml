@@ -21,7 +21,7 @@
                 <RadioButton x:Name="TrybModelu" GroupName="Tryb"
                              Content="Plik z Modelem danych (Power Pivot)" FontWeight="SemiBold" />
                 <TextBlock Foreground="#555555" TextWrapping="Wrap" Margin="24,4,0,0"
-                           Text="Dane siedzą w modelu, a do pliku trafiają przez zapytania Power Query. Zawężenie idzie przez filtr wstrzyknięty w kod M i pełne odświeżenie, więc przed podziałem są dwa etapy: przygotowanie skoroszytu i zbudowanie cache. Kreator ma siedem kroków i wymaga pliku ustawień z sekcją Queries - szablon dostaniesz po drodze." />
+                           Text="Dane siedzą w modelu, a do pliku trafiają przez zapytania Power Query. Zawężenie idzie przez filtr wstrzyknięty w kod M i pełne odświeżenie, więc przed podziałem są dwa etapy: przygotowanie skoroszytu i zbudowanie cache. Filtry program układa sam z powiązań w modelu, a Ty je sprawdzasz." />
             </StackPanel>
         </Border>
     </StackPanel>
