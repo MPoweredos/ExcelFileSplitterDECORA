@@ -46,8 +46,8 @@ public sealed class TableFilter : INotifyPropertyChanged
 
     public string Where =>
         IsHelper ? "zapytanie pomocnicze"
-        : Table.InModel ? $"{Table.Rows:N0} wierszy"
-        : $"arkusz {Table.Sheet}, {Table.Rows:N0} wierszy";
+        : Table.InModel ? Table.Rows.Rows()
+        : $"arkusz {Table.Sheet}, {Table.Rows.Rows()}";
 
     /// <summary>Zapytanie z ustawień, które nie ładuje się ani do modelu, ani do arkusza, tylko zasila inne.</summary>
     public bool IsHelper { get; init; }

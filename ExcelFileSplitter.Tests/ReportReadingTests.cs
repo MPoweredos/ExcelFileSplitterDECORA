@@ -42,6 +42,7 @@ public class ReportReadingTests : IDisposable
         Assert.True(outputs["Zamówienia"].LoadedToModel);
         Assert.Equal(["Klient", "Wartość", "Data \"d\""], outputs["Zamówienia"].Columns);
         Assert.Equal(["Data \"d\"", "Wartość"], outputs["Zamówienia"].NotText.Order());
+        Assert.Equal("Data \"d\"", Assert.Single(outputs["Zamówienia"].Dates));
         Assert.False(outputs["Klienci"].LoadedToModel);
         Assert.Null(outputs["Klienci"].Columns);
         Assert.Null(outputs["Nowe"].LoadedToModel);

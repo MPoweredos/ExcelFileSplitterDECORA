@@ -37,11 +37,16 @@ public static class ModelCacheBuilder
             List<string> skipped = Com.Or(() => ConnectionOnlyQueries.ExcludeFromRefreshAll(workbook), []);
             if (skipped.Count > 0) reporter.Detail(ConnectionOnlyQueries.Describe(skipped));
 
+            var whole = Stopwatch.StartNew();
+            RemoveUnusedPivotTables(workbook, reporter);
+
             var stopwatch = Stopwatch.StartNew();
             reporter.Step("Odświeżam z plików źródłowych (to ta wolna część)...");
             session.RefreshAllAndWait(workbook, config.PowerPivot.RefreshPivotCaches, reporter);
-            reporter.Detail($"odświeżenie ze źródeł: {stopwatch.Elapsed:mm\\:ss}");
+            TimeSpan fromSources = stopwatch.Elapsed;
+            reporter.Detail($"odświeżenie ze źródeł: {fromSources:mm\\:ss}");
 
+            stopwatch.Restart();
             List<ModelTableInfo> originalTables;
             List<TableSchema> dumpedTables;
             using (var model = new ModelQuery(workbook))
@@ -50,16 +55,51 @@ public static class ModelCacheBuilder
                 dumpedTables = DumpTables(model, originalTables, config, cacheFolder, reporter);
             }
 
-            if (!config.PowerPivot.CacheSelfCheck || !hasParamsTable)
-                return new CacheResult(dumpedTables, false, []);
+            TimeSpan dumping = stopwatch.Elapsed;
+            bool selfCheck = config.PowerPivot.CacheSelfCheck && hasParamsTable;
+            stopwatch.Restart();
+            List<string> problems = selfCheck
+                ? RunSelfCheck(session, workbook, config, originalTables, dumpedTables, reporter)
+                : [];
 
-            return new CacheResult(dumpedTables, true, RunSelfCheck(session, workbook, config, originalTables, dumpedTables, reporter));
+            reporter.Detail($"cache razem {whole.Elapsed:mm\\:ss}: źródła {fromSources:mm\\:ss}, zapis CSV {dumping:mm\\:ss}" +
+                            (selfCheck ? $", samokontrola {stopwatch.Elapsed:mm\\:ss}" : ""));
+            return new CacheResult(dumpedTables, selfCheck, problems);
         }
         finally
         {
             ExcelSession.CloseWorkbook(workbook, save: false);
         }
     }
+
+    /// <summary>
+    /// Cache powstaje z tabel modelu, a skoroszyt zamykamy bez zapisu, więc przeliczanie tabel przestawnych przy
+    /// obu odświeżeniach (ze źródeł i w samokontroli) byłoby na darmo.
+    /// </summary>
+    private static void RemoveUnusedPivotTables(Excel.Workbook workbook, IProgressReporter reporter)
+    {
+        if (ReadsSheets(PowerQuery.ReadFormulas(workbook)))
+        {
+            reporter.Detail("tabele przestawne zostają na czas budowania cache, bo zapytania czytają dane z arkuszy tego pliku");
+            return;
+        }
+
+        var stopwatch = Stopwatch.StartNew();
+        (int removed, int left) = CachedData.RemovePivotTables(workbook);
+        if (removed + left > 0)
+            reporter.Detail($"tabele przestawne usunięte na czas budowania cache, żeby ich nie przeliczać: {removed}" +
+                            $"{(left > 0 ? $", nie dało się usunąć: {left}" : "")} ({stopwatch.Elapsed.Text()}) - " +
+                            "tylko w pamięci, pliki zostają bez zmian");
+    }
+
+    /// <summary>
+    /// Czy któreś zapytanie bierze dane z arkuszy tego pliku. Mogłyby zależeć od tabeli przestawnej, więc wtedy
+    /// ich nie ruszamy. Nasze fnParam czyta tylko tabelę z parametrami.
+    /// </summary>
+    internal static bool ReadsSheets(IReadOnlyDictionary<string, string?> formulas) =>
+        formulas.Count == 0
+        || formulas.Any(query => !string.Equals(query.Key, "fnParam", StringComparison.OrdinalIgnoreCase)
+                                 && query.Value?.Contains("Excel.CurrentWorkbook", StringComparison.Ordinal) != false);
 
     private static void EnsureCachedQueriesHaveTables(SplitConfig config)
     {

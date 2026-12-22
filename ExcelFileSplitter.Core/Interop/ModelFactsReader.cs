@@ -25,7 +25,8 @@ public static class ModelFactsReader
                 formula => formula.Key,
                 formula => new ReportQuery(
                     formula.Key, formula.Value ?? "",
-                    outputs.GetValueOrDefault(formula.Key)?.Columns, outputs.GetValueOrDefault(formula.Key)?.NotText),
+                    outputs.GetValueOrDefault(formula.Key)?.Columns, outputs.GetValueOrDefault(formula.Key)?.NotText,
+                    outputs.GetValueOrDefault(formula.Key)?.Dates),
                 StringComparer.OrdinalIgnoreCase));
 
         Describe(facts, reporter);
@@ -147,7 +148,7 @@ public static class ModelFactsReader
     {
         foreach (ReportTable table in facts.Tables)
             reporter.Detail($"tabela '{table.Name}' ({(table.InModel ? "model" : $"arkusz {table.Sheet}")}, " +
-                            $"{table.Rows:N0} wierszy) z zapytania {(table.Query is null ? "- brak" : $"'{table.Query}'")}");
+                            $"{table.Rows.Rows()}) z zapytania {(table.Query is null ? "- brak" : $"'{table.Query}'")}");
 
         if (facts.Relations is null) return;
         if (facts.Relations.Count == 0) reporter.Detail("model nie ma powiązań między tabelami");

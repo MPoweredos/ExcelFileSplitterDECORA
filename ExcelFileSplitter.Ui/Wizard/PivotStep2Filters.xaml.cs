@@ -198,9 +198,18 @@ public partial class PivotStep2Filters : UserControl, IWizardStep
         List<string> notText = _facts is not { } facts ? [] : (_plan?.Tables ?? [])
             .Where(table => table.Choice is { IsWhole: false, KeyQuery: null } && facts.IsKnownNotText(table.Table, table.Choice.Column!))
             .Select(table => $"{table.Name}[{table.Choice.Column}]").ToList();
-        Uwaga.Visibility = notText.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Uwaga.Text = $"To nie jest tekst: {string.Join(", ", notText)}. Filtr porównuje tekst, więc nie znalazłby tu żadnych " +
-                     "wierszy. Zmień w Power Query typ tej kolumny na tekst albo wybierz inną.";
+        List<string> calendars = _plan?.NarrowedCalendars.Select(table => table.Name).ToList() ?? [];
+
+        var remarks = new List<string>();
+        if (notText.Count > 0)
+            remarks.Add($"To nie jest tekst: {string.Join(", ", notText)}. Filtr porównuje tekst, więc nie znalazłby tu żadnych " +
+                        "wierszy. Zmień w Power Query typ tej kolumny na tekst albo wybierz inną.");
+        if (calendars.Count > 0)
+            remarks.Add($"To wygląda na kalendarz: {string.Join(", ", calendars)}. Po zawężeniu zostaną w nim tylko dni, w których " +
+                        "odbiorca ma dane, a porównania rok do roku i sumy narastające potrzebują wszystkich dni i mogą " +
+                        "pokazać złe liczby. Kalendarz zwykle zostawia się w całości.");
+        Uwaga.Visibility = remarks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Uwaga.Text = string.Join("\n", remarks);
     }
 
     private void Filter_Changed(object? sender, PropertyChangedEventArgs e)

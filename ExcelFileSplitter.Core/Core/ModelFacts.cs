@@ -5,7 +5,8 @@ public sealed record ModelRelation(
     string ForeignTable, string ForeignColumn, string PrimaryTable, string PrimaryColumn, bool IsActive = true);
 
 public sealed record ReportQuery(
-    string Name, string Code, IReadOnlyList<string>? Columns = null, IReadOnlySet<string>? NotText = null);
+    string Name, string Code, IReadOnlyList<string>? Columns = null, IReadOnlySet<string>? NotText = null,
+    IReadOnlySet<string>? Dates = null);
 
 /// <summary>Tabela, która trafia do pliku odbiorcy: z modelu danych albo wczytana zapytaniem do arkusza.</summary>
 /// <param name="Query">Zapytanie, które ją wypełnia; null = nie pochodzi z Power Query.</param>
@@ -53,6 +54,8 @@ public sealed record ModelFacts(
 
     /// <summary>Filtr porównuje tekst z tekstem, więc w kolumnie z liczbami albo datami nie znalazłby nic.</summary>
     public bool IsKnownNotText(ReportTable table, string column) => QueryOf(table)?.NotText?.Contains(column) == true;
+
+    public bool IsKnownDate(ReportTable table, string column) => QueryOf(table)?.Dates?.Contains(column) == true;
 
     public ReportQuery? QueryOf(ReportTable table) =>
         table.Query is not null && Queries.TryGetValue(table.Query, out ReportQuery? query) ? query : null;

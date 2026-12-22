@@ -34,6 +34,17 @@ public sealed class FilterPlan
 
     public List<TableFilter> Whole => Tables.Where(table => table.GoesWhole).ToList();
 
+    /// <summary>
+    /// Kalendarze zawężone do dni, w których odbiorca ma dane. Porównania rok do roku i sumy narastające
+    /// potrzebują wszystkich dni, a weryfikacja pliku takiego błędu nie wykryje, bo nie jest wyciekiem.
+    /// </summary>
+    public List<TableFilter> NarrowedCalendars => Tables
+        .Where(table => table.Choice is { KeyQuery: not null, Column: { } column }
+                        && _facts.IsKnownDate(table.Table, column)
+                        && (_facts.Relations ?? []).Any(relation =>
+                            ModelFacts.Same(relation.PrimaryTable, table.Name) && ModelFacts.Same(relation.PrimaryColumn, column)))
+        .ToList();
+
     /// <param name="onlyNameInCommon">
     /// Tabele, w których kolumna o nazwie kolumny podziału ma zupełnie inne wartości (np. nazwa produktu, a nie klienta).
     /// </param>

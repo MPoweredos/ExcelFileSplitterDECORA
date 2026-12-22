@@ -549,8 +549,9 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
 
             CollapsedPivots.CollapseBack(workbook, expanded, reporter);
 
+            var charts = Stopwatch.StartNew();
             int refreshedCharts = CachedData.RefreshChartCaches(workbook, reporter);
-            reporter.Detail($"odświeżenie {stopwatch.Elapsed.Text()} ({refreshedCharts} wykres(ów))");
+            reporter.Detail($"odświeżenie {stopwatch.Elapsed.Text()} (w tym {refreshedCharts} wykres(ów) {charts.Elapsed.Text()})");
 
             stopwatch.Restart();
             SplitExecutor.DeleteSheetsNotKept(workbook, recipient.SheetsToKeep);

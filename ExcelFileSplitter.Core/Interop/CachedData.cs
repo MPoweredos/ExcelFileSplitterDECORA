@@ -156,6 +156,39 @@ public static class CachedData
         return tables;
     }
 
+    /// <summary>
+    /// Usuwa z otwartego skoroszytu tabele przestawne i fragmentatory, żeby odświeżenie ich nie przeliczało.
+    /// Tylko dla skoroszytu, którego nikt potem nie zapisze.
+    /// </summary>
+    public static (int Removed, int Left) RemovePivotTables(Excel.Workbook workbook)
+    {
+        int removed = 0;
+        int left = 0;
+
+        foreach (Excel.Worksheet sheet in workbook.Worksheets)
+        {
+            List<Excel.PivotTable>? tables = PivotTablesOn(sheet, out int unreadable);
+            left += tables is null ? 1 : unreadable;
+            foreach (Excel.PivotTable table in tables ?? [])
+            {
+                if (Com.Try(() => table.TableRange2.Clear())) removed++;
+                else left++;
+            }
+        }
+
+        // Fragmentator usunięty przed tabelą zdjąłby z niej filtr, a wtedy Excel przeliczyłby ją od nowa.
+        if (left > 0) return (removed, left);
+
+        var slicers = Com.Or<Excel.SlicerCaches?>(() => workbook.SlicerCaches, null);
+        for (int i = slicers is null ? 0 : Com.Or(() => slicers.Count, 0); i >= 1; i--)
+        {
+            int index = i;
+            Com.Try(() => slicers![index].Delete());
+        }
+
+        return (removed, left);
+    }
+
     public static int RefreshChartCaches(Excel.Workbook workbook, IProgressReporter reporter)
     {
         int refreshed = 0;

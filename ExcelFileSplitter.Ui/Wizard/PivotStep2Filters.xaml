@@ -20,13 +20,13 @@
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Tabela modelu" VerticalAlignment="Center" Margin="0,0,8,6" />
-                <ComboBox  Grid.Row="0" Grid.Column="1" x:Name="ListaTabel" Width="300" Padding="4,3" Margin="0,0,0,6"
+                <ComboBox  Grid.Row="0" Grid.Column="1" x:Name="ListaTabel" Width="300" Padding="4,3" Margin="0,0,0,6" VerticalAlignment="Center"
                            SelectionChanged="Tabela_Changed" />
                 <TextBlock Grid.Row="0" Grid.Column="2" x:Name="OpisKolumn" VerticalAlignment="Center"
                            Margin="12,0,0,6" Foreground="#555555" TextWrapping="Wrap" />
 
                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Kolumna" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <ComboBox  Grid.Row="1" Grid.Column="1" x:Name="ListaKolumn" Width="300" Padding="4,3"
+                <ComboBox  Grid.Row="1" Grid.Column="1" x:Name="ListaKolumn" Width="300" Padding="4,3" VerticalAlignment="Center"
                            SelectionChanged="Kolumna_Changed" />
                 <TextBlock Grid.Row="1" Grid.Column="2" x:Name="OpisWartosci" VerticalAlignment="Center"
                            Margin="12,0,0,0" Foreground="#555555" TextWrapping="Wrap" />
@@ -66,13 +66,19 @@
                             </DataTemplate>
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
-                    <GridViewColumn Header="Co dostanie odbiorca" Width="310">
+                    <GridViewColumn Header="Co dostanie odbiorca" Width="380">
                         <GridViewColumn.CellTemplate>
                             <DataTemplate>
-                                <ComboBox Width="290" Padding="4,3" HorizontalAlignment="Left"
-                                          ItemsSource="{Binding Options}" DisplayMemberPath="Label"
+                                <ComboBox Width="360" Padding="4,3" HorizontalAlignment="Left"
+                                          ItemsSource="{Binding Options}"
                                           SelectedItem="{Binding Choice, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                          ToolTip="{Binding Choice.Label}" PreviewMouseWheel="Filtr_Wheel" />
+                                          ToolTip="{Binding Choice.Label}" PreviewMouseWheel="Filtr_Wheel">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
                             </DataTemplate>
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>

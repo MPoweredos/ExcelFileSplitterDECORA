@@ -6,11 +6,16 @@ namespace ExcelFileSplitter.Core;
 /// <param name="LoadedToModel">Czy ładuje się do modelu danych; null = plik tego nie mówi.</param>
 /// <param name="Columns">Kolumny wyniku; null = plik ich nie podaje.</param>
 /// <param name="NotText">Kolumny, które na pewno nie są tekstem.</param>
+/// <param name="Dates">Kolumny z datami.</param>
 public sealed record QueryOutput(
-    string Query, bool? LoadedToModel, IReadOnlyList<string>? Columns, IReadOnlySet<string> NotText)
+    string Query, bool? LoadedToModel, IReadOnlyList<string>? Columns, IReadOnlySet<string> NotText,
+    IReadOnlySet<string> Dates)
 {
     // Oznaczenia typów w zapisie Power Query, które znamy na pewno: liczba całkowita, liczba, data.
     private static readonly byte[] KnownNotText = [3, 5, 9];
+
+    // Data i data z godziną. Od tego zależy tylko podpowiedź w oknie.
+    private static readonly byte[] DateTypes = [7, 9];
 
     public static Dictionary<string, QueryOutput>? Read(string workbookPath) =>
         MashupPackage.Find(workbookPath) is { } mashup ? ReadMetadata(mashup) : null;
@@ -25,7 +30,8 @@ public sealed record QueryOutput(
                 query,
                 entries.TryGetValue("FillToDataModelEnabled", out string? inModel) ? inModel == "l1" : null,
                 columns,
-                NotTextOf(entries, columns));
+                ColumnsOfType(entries, columns, KnownNotText),
+                ColumnsOfType(entries, columns, DateTypes));
         }
         return outputs;
     }
@@ -45,10 +51,11 @@ public sealed record QueryOutput(
         }
     }
 
-    private static HashSet<string> NotTextOf(Dictionary<string, string> entries, List<string>? columns)
+    private static HashSet<string> ColumnsOfType(
+        Dictionary<string, string> entries, List<string>? columns, byte[] wanted)
     {
-        var notText = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (columns is null || !entries.TryGetValue("FillColumnTypes", out string? value) || !value.StartsWith('s')) return notText;
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (columns is null || !entries.TryGetValue("FillColumnTypes", out string? value) || !value.StartsWith('s')) return found;
 
         byte[] types;
         try
@@ -57,13 +64,13 @@ public sealed record QueryOutput(
         }
         catch (FormatException)
         {
-            return notText;
+            return found;
         }
 
-        if (types.Length != columns.Count) return notText;
+        if (types.Length != columns.Count) return found;
 
         for (int i = 0; i < types.Length; i++)
-            if (KnownNotText.Contains(types[i])) notText.Add(columns[i]);
-        return notText;
+            if (wanted.Contains(types[i])) found.Add(columns[i]);
+        return found;
     }
 }

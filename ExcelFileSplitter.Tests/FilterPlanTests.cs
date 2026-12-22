@@ -61,6 +61,34 @@ public class FilterPlanTests
     }
 
     [Fact]
+    public void Kalendarz_zawezony_do_dni_z_danymi_jest_zglaszany_a_w_calosci_nie()
+    {
+        ReportTable kalendarz = Table("Kalendarz", "Data", "Rok");
+        ReportTable zamowienia = Table("Zamówienia", "Klient", "Produkt", "Dzień");
+        ModelFacts facts = Facts(
+            [zamowienia, kalendarz, Produkty, Klienci],
+            [ZamowieniaKlienci, ZamowieniaProdukty, new("Zamówienia", "Dzień", "Kalendarz", "Data")]);
+        var queries = new Dictionary<string, ReportQuery>(facts.Queries, StringComparer.OrdinalIgnoreCase)
+        {
+            ["Kalendarz"] = new("Kalendarz", "let a = 1 in a", ["Data", "Rok"], Dates: new HashSet<string> { "Data" }),
+            ["Zamówienia"] = new("Zamówienia", "let a = 1 in a", Dates: new HashSet<string> { "Dzień" }),
+        };
+
+        FilterPlan plan = FilterPlan.Propose(facts with { Queries = queries }, "Klienci", Opiekun);
+        Assert.Equal(["Kalendarz", "Produkty"], Names(plan.Whole).Order());
+        Assert.Empty(plan.NarrowedCalendars);
+
+        foreach (string name in new[] { "Kalendarz", "Produkty" })
+        {
+            TableFilter table = plan.Tables.Single(row => row.Name == name);
+            table.Choice = table.Options.Single(option => option.KeyQuery == "Zamówienia");
+        }
+
+        Assert.Null(plan.Problem());
+        Assert.Equal(["Kalendarz"], Names(plan.NarrowedCalendars));
+    }
+
+    [Fact]
     public void Filtr_idzie_dalej_przez_kolejne_powiazania()
     {
         ReportTable zamowienia = Table("Zamówienia", "Nr", "Klient");
