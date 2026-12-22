@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using ExcelFileSplitter.Interop;
 using Excel = Microsoft.Office.Interop.Excel;
 
@@ -33,6 +35,23 @@ public interface ISplitStrategy : IDisposable
     IVerificationResult Verify(string outputPath, Recipient recipient, SplitEvidence? evidence, IProgressReporter reporter);
 }
 
+/// <summary>
+/// Strategia, która umie tworzyć kilka plików naraz: każdy wątek STA ma własnego Excela, a
+/// <see cref="ISplitStrategy.CreateRecipientWorkbook"/> i <see cref="ISplitStrategy.Verify"/> jednego pliku
+/// wołane są zawsze na tym samym wątku.
+/// </summary>
+public interface IParallelSplitStrategy : ISplitStrategy
+{
+    /// <summary>Ile plików naraz; 1 = jeden po drugim.</summary>
+    int FilesAtOnce { get; }
+
+    /// <summary>
+    /// Woła go po ostatnim pliku wątek, który tworzył pliki (także przy pracy jeden po drugim): zwalnia to, co ten
+    /// wątek jeszcze trzyma.
+    /// </summary>
+    void EndWorker(IProgressReporter reporter);
+}
+
 public sealed record SplitOutcome(
     Recipient Recipient, string Path, TimeSpan Duration, IVerificationResult? Verification, string? Error)
 {
@@ -50,60 +69,196 @@ public static class SplitExecutor
         CancellationToken cancellation = default)
     {
         Directory.CreateDirectory(Path.GetFullPath(config.OutputFolder));
-        var outcomes = new List<SplitOutcome>();
 
         strategy.PrepareOnce(reporter);
 
-        for (int i = 0; i < recipients.Count; i++)
+        int atOnce = strategy is IParallelSplitStrategy parallel
+            ? Math.Min(Math.Max(parallel.FilesAtOnce, 1), recipients.Count)
+            : 1;
+
+        var stopwatch = Stopwatch.StartNew();
+        List<SplitOutcome> outcomes = atOnce > 1
+            ? CreateSeveralAtOnce(config, recipients, (IParallelSplitStrategy)strategy, atOnce, reporter, cancellation)
+            : CreateOneByOne(config, recipients, strategy, reporter, cancellation);
+
+        if (outcomes.Count > 0)
+            reporter.Detail($"czas tworzenia plików: {stopwatch.Elapsed:mm\\:ss} ({outcomes.Count} plik(ów)" +
+                            (atOnce > 1 ? $", po {atOnce} naraz)" : ", jeden po drugim)"));
+
+        return outcomes;
+    }
+
+    private static List<SplitOutcome> CreateOneByOne(
+        SplitConfig config, IReadOnlyList<Recipient> recipients, ISplitStrategy strategy, IProgressReporter reporter,
+        CancellationToken cancellation)
+    {
+        var outcomes = new List<SplitOutcome>();
+        try
         {
-            if (cancellation.IsCancellationRequested)
+            for (int i = 0; i < recipients.Count; i++)
             {
-                reporter.Warning($"przerwano na żądanie użytkownika - gotowych plików: {outcomes.Count} " +
-                                 $"z {recipients.Count}, reszta nie powstała");
-                break;
-            }
-
-            Recipient recipient = recipients[i];
-            string outputPath = config.OutputPathFor(recipient.Name);
-            string rejectedPath = RejectedPathFor(outputPath);
-            var stopwatch = Stopwatch.StartNew();
-
-            if (File.Exists(rejectedPath)) TryDelete(rejectedPath, reporter);
-
-            reporter.Step($"({i + 1}/{recipients.Count}) {recipient.Name}" +
-                          (recipient.IsGroup ? $"  <- {string.Join(", ", recipient.KeyLabels)}" : ""));
-
-            IVerificationResult? verification = null;
-            string? error = null;
-            try
-            {
-                SplitEvidence? evidence = strategy.CreateRecipientWorkbook(recipient, outputPath, reporter);
-                if (config.Verify)
+                if (cancellation.IsCancellationRequested)
                 {
-                    var verifyTimer = Stopwatch.StartNew();
-                    verification = strategy.Verify(outputPath, recipient, evidence, reporter);
-                    reporter.Detail($"weryfikacja {verifyTimer.Elapsed:mm\\:ss} - {verification.Summary()}");
+                    reporter.Warning(Cancelled(outcomes.Count, recipients.Count));
+                    break;
                 }
-            }
-            catch (Exception ex)
-            {
-                error = ex.Message;
-                reporter.Detail($"BŁĄD: {ex.Message}");
-            }
 
-            var outcome = new SplitOutcome(recipient, outputPath, TimeSpan.Zero, verification, error);
-            if (!outcome.Ok)
-                outcome = outcome with
-                {
-                    Path = File.Exists(outputPath) ? Quarantine(outputPath, rejectedPath, reporter) : "",
-                };
-
-            stopwatch.Stop();
-            reporter.Detail($"razem {stopwatch.Elapsed:mm\\:ss} -> {outcome.FileName}");
-            outcomes.Add(outcome with { Duration = stopwatch.Elapsed });
+                outcomes.Add(CreateOne(config, recipients, i, strategy, reporter));
+            }
+        }
+        finally
+        {
+            (strategy as IParallelSplitStrategy)?.EndWorker(reporter);
         }
 
         return outcomes;
+    }
+
+    /// <summary>
+    /// Kilka plików naraz: każdy wątek STA bierze kolejnego odbiorcę i tworzy jego plik we własnym Excelu.
+    /// Kontrole i weryfikacja są te same co przy pracy jeden po drugim. Log pliku trafia do okna w całości,
+    /// gdy plik jest gotowy, żeby wpisy kilku plików się nie przeplatały.
+    /// </summary>
+    private static List<SplitOutcome> CreateSeveralAtOnce(
+        SplitConfig config, IReadOnlyList<Recipient> recipients, IParallelSplitStrategy strategy, int atOnce,
+        IProgressReporter reporter, CancellationToken cancellation)
+    {
+        reporter.Step($"Tworzę po {atOnce} pliki naraz, każdy w osobnym Excelu ({DescribeMachine()}). Log pliku " +
+                      "pojawia się w całości, gdy plik jest gotowy; pliki z największą liczbą wartości zaczynają się " +
+                      "pierwsze, żeby na końcu nie czekać na jeden duży plik");
+
+        int[] order = StartOrder(recipients);
+        var outcomes = new SplitOutcome?[recipients.Count];
+        var logGate = new object();
+        var failures = new ConcurrentQueue<Exception>();
+        int taken = -1;
+
+        void Flush(BufferedProgressReporter buffer)
+        {
+            lock (logGate) buffer.FlushTo(reporter);
+        }
+
+        void Work()
+        {
+            try
+            {
+                while (!cancellation.IsCancellationRequested && failures.IsEmpty)
+                {
+                    int slot = Interlocked.Increment(ref taken);
+                    if (slot >= order.Length) return;
+
+                    int index = order[slot];
+                    var buffer = new BufferedProgressReporter();
+                    try
+                    {
+                        outcomes[index] = CreateOne(config, recipients, index, strategy, buffer);
+                    }
+                    finally
+                    {
+                        Flush(buffer);
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                failures.Enqueue(exception);
+            }
+            finally
+            {
+                var buffer = new BufferedProgressReporter();
+                try
+                {
+                    strategy.EndWorker(buffer);
+                }
+                catch (Exception exception)
+                {
+                    failures.Enqueue(exception);
+                }
+                finally
+                {
+                    Flush(buffer);
+                }
+            }
+        }
+
+        List<Thread> workers = Enumerable.Range(1, atOnce).Select(number =>
+        {
+            var thread = new Thread(Work, 16 * 1024 * 1024) { IsBackground = true, Name = $"Excel (STA) {number}" };
+            if (OperatingSystem.IsWindows()) thread.SetApartmentState(ApartmentState.STA);
+            return thread;
+        }).ToList();
+
+        foreach (Thread worker in workers) worker.Start();
+        foreach (Thread worker in workers) worker.Join();
+
+        if (failures.TryDequeue(out Exception? failure)) ExceptionDispatchInfo.Capture(failure).Throw();
+
+        List<SplitOutcome> done = outcomes.OfType<SplitOutcome>().ToList();
+        if (done.Count < recipients.Count && cancellation.IsCancellationRequested)
+            reporter.Warning(Cancelled(done.Count, recipients.Count));
+
+        return done;
+    }
+
+    private static string DescribeMachine()
+    {
+        long memory = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        return $"komputer: {Environment.ProcessorCount} rdzeni logicznych" +
+               (memory > 0 ? $", {memory / 1073741824.0:0} GB pamięci" : "");
+    }
+
+    /// <summary>Kolejność startu przy kilku plikach naraz: najpierw te z największą liczbą wartości.</summary>
+    internal static int[] StartOrder(IReadOnlyList<Recipient> recipients) =>
+        Enumerable.Range(0, recipients.Count)
+            .OrderByDescending(index => recipients[index].Keys.Count)
+            .ThenBy(index => index)
+            .ToArray();
+
+    private static string Cancelled(int done, int all) =>
+        $"przerwano na żądanie użytkownika - gotowych plików: {done} z {all}, reszta nie powstała";
+
+    private static SplitOutcome CreateOne(
+        SplitConfig config, IReadOnlyList<Recipient> recipients, int index, ISplitStrategy strategy,
+        IProgressReporter reporter)
+    {
+        Recipient recipient = recipients[index];
+        string outputPath = config.OutputPathFor(recipient.Name);
+        string rejectedPath = RejectedPathFor(outputPath);
+        var stopwatch = Stopwatch.StartNew();
+
+        if (File.Exists(rejectedPath)) TryDelete(rejectedPath, reporter);
+
+        reporter.Step($"({index + 1}/{recipients.Count}) {recipient.Name}" +
+                      (recipient.IsGroup ? $"  <- {string.Join(", ", recipient.KeyLabels)}" : ""));
+
+        IVerificationResult? verification = null;
+        string? error = null;
+        try
+        {
+            SplitEvidence? evidence = strategy.CreateRecipientWorkbook(recipient, outputPath, reporter);
+            if (config.Verify)
+            {
+                var verifyTimer = Stopwatch.StartNew();
+                verification = strategy.Verify(outputPath, recipient, evidence, reporter);
+                reporter.Detail($"weryfikacja {verifyTimer.Elapsed:mm\\:ss} - {verification.Summary()}");
+            }
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            reporter.Detail($"BŁĄD: {ex.Message}");
+        }
+
+        var outcome = new SplitOutcome(recipient, outputPath, TimeSpan.Zero, verification, error);
+        if (!outcome.Ok)
+            outcome = outcome with
+            {
+                Path = File.Exists(outputPath) ? Quarantine(outputPath, rejectedPath, reporter) : "",
+            };
+
+        stopwatch.Stop();
+        reporter.Detail($"razem {stopwatch.Elapsed:mm\\:ss} -> {outcome.FileName}");
+        return outcome with { Duration = stopwatch.Elapsed };
     }
 
     private static bool TryDelete(string path, IProgressReporter reporter)

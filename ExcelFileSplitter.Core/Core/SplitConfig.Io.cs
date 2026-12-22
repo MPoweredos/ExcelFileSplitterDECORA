@@ -76,7 +76,7 @@ public sealed partial class SplitConfig
         //
         // Poniższe ustawienia siedzą wewnątrz "PowerPivot": { ... }.
         //
-        // CACHE - cztery różne ustawienia o podobnej nazwie:
+        // CACHE - pięć różnych ustawień o podobnej nazwie:
         //
         //   "UseCache"        czy PODZIAŁ ma czytać dane z plików CSV zamiast ze źródeł.
         //                     To jedyny przełącznik, którym sterujesz na co dzień. W oknie
@@ -87,9 +87,27 @@ public sealed partial class SplitConfig
         //   "Queries[].Cache" czy do tego zapytania podpiąć przełącznik czytania z CSV.
         //                     Robi to jednorazowo etap "przygotowanie"; zostaw true dla
         //                     zapytań sięgających do plików źródłowych.
+        //   "SliceCache"      czy przy podziale z cache przycinać pliki CSV dla każdego
+        //                     odbiorcy (domyślnie true). Każdy plik czyta wtedy tylko
+        //                     wiersze, które mogą do niego trafić, więc odświeża się
+        //                     szybciej. O zawartości pliku nadal decyduje filtr w zapytaniu
+        //                     i sprawdza ją weryfikacja. Ustaw false, gdyby coś z tym było
+        //                     nie tak - wtedy każdy plik czyta pełny cache, jak dawniej.
         //
         //   "CacheSelfCheck"     po zrzucie zbuduj model z CSV i porównaj z oryginałem.
         //                        Kosztuje jedno odświeżenie, a łapie rozjazd przed podziałem.
+        //   "ParallelFiles"      ile plików odbiorców tworzyć naraz (1-6, domyślnie 1),
+        //                        każdy w osobnym Excelu. Zysk zależy od liczby rdzeni i
+        //                        pamięci, bo każdy Excel trzyma własną kopię modelu.
+        //                        Kontrole i weryfikacja są te same co przy 1.
+        //                        W oknie ustawia go pole "Plików naraz" w ostatnim kroku.
+        //   "FilesPerExcel"      ile plików po kolei robi jeden Excel, zanim zastąpi go nowy
+        //                        (1-10, domyślnie 1 = każdy plik ma własnego). Oszczędza
+        //                        uruchamianie i zamykanie Excela przy każdym pliku. Po błędzie
+        //                        albo gdy Excel zajmie za dużo pamięci, wymieniamy go
+        //                        wcześniej, a nieudany plik powstaje od nowa na nowym Excelu.
+        //                        Działa tylko z weryfikacją ("Verify": true).
+        //                        W oknie ustawia go pole "Plików na jeden Excel".
         //   "RefreshPivotCaches" dodatkowy przebieg po cache'ach tabel przestawnych.
         //                        Bardzo wolny, RefreshAll odświeża je samo - włącz tylko,
         //                        gdy w gotowych plikach zobaczysz nieaktualne przestawne.

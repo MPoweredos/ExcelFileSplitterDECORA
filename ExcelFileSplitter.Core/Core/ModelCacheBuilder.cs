@@ -34,6 +34,9 @@ public static class ModelCacheBuilder
             if (!hasParamsTable)
                 reporter.Warning($"brak tabeli '{config.PowerPivot.ParamsTable}' - odświeżam skoroszyt w stanie domyślnym.");
 
+            List<string> skipped = Com.Or(() => ConnectionOnlyQueries.ExcludeFromRefreshAll(workbook), []);
+            if (skipped.Count > 0) reporter.Detail(ConnectionOnlyQueries.Describe(skipped));
+
             var stopwatch = Stopwatch.StartNew();
             reporter.Step("Odświeżam z plików źródłowych (to ta wolna część)...");
             session.RefreshAllAndWait(workbook, config.PowerPivot.RefreshPivotCaches, reporter);

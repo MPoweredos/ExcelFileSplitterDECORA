@@ -3,6 +3,12 @@ using Excel = Microsoft.Office.Interop.Excel;
 
 namespace ExcelFileSplitter.Core;
 
+public sealed class ParamsTableNotFoundException(string message, string opened) : InvalidOperationException(message)
+{
+    /// <summary>Co Excel faktycznie otworzył: plik, liczba arkuszy i tabele, które w nim widać.</summary>
+    public string Opened { get; } = opened;
+}
+
 public static class WorkbookParams
 {
     public const string ParameterColumnHeader = "Parameter";
@@ -16,10 +22,14 @@ public static class WorkbookParams
 
     public static void SetParameter(Excel.Workbook workbook, string tableName, string parameter, string value)
     {
-        Excel.ListObject paramsTable = WorksheetTable.FindTable(workbook, tableName)
-            ?? throw new InvalidOperationException(
+        Excel.ListObject? paramsTable = WorksheetTable.FindTable(workbook, tableName);
+        if (paramsTable is null)
+        {
+            string opened = DescribeOpened(workbook);
+            throw new ParamsTableNotFoundException(
                 $"Nie znaleziono tabeli parametrów '{tableName}' w skoroszycie. " +
-                "Zobacz docs/workbook-setup.md - trzeba ją raz założyć.");
+                $"Zobacz docs/workbook-setup.md - trzeba ją raz założyć. {opened}", opened);
+        }
 
         Excel.Range dataRows = paramsTable.DataBodyRange
             ?? throw new InvalidOperationException($"Tabela '{tableName}' nie ma wierszy danych.");
@@ -41,6 +51,22 @@ public static class WorkbookParams
 
         throw new InvalidOperationException(
             $"W tabeli '{tableName}' nie ma wiersza o parametrze '{parameter}'. Dopisz go w skoroszycie.");
+    }
+
+    private static string DescribeOpened(Excel.Workbook workbook)
+    {
+        try
+        {
+            string name = Com.Or(() => workbook.FullName, "?");
+            int sheets = Com.Or(() => workbook.Worksheets.Count, -1);
+            List<string> tables = WorksheetTable.ListTableNames(workbook);
+            return $"(Excel otworzył: {name}; arkuszy: {(sheets < 0 ? "?" : sheets)}; tabele: " +
+                   $"{(tables.Count == 0 ? "żadnej" : string.Join(", ", tables))})";
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return $"(nie udało się opisać otwartego skoroszytu: {exception.Message.Trim()})";
+        }
     }
 
     private static int FindColumnIndex(Excel.ListObject table, string header)
