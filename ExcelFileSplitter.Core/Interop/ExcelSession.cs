@@ -4,7 +4,7 @@ using Excel = Microsoft.Office.Interop.Excel;
 
 namespace ExcelFileSplitter.Interop;
 
-public sealed class ExcelSession : IDisposable
+public sealed class ExcelSession : IExcelProcess
 {
     [DllImport("user32.dll")]
     private static extern int GetWindowThreadProcessId(IntPtr hWnd, out int processId);
@@ -34,6 +34,9 @@ public sealed class ExcelSession : IDisposable
 
     public TimeSpan Quitting { get; private set; }
 
+    /// <summary>Najwięcej pamięci, ile zajmował ten Excel; 0 = nie wiadomo.</summary>
+    public long PeakMemoryBytes { get; private set; }
+
     public int? ExitCode { get; private set; }
 
     public bool Crashed => ExitCode is int code && IsCrash(code);
@@ -59,12 +62,7 @@ public sealed class ExcelSession : IDisposable
 
         try
         {
-            App.Visible = false;
-            App.DisplayAlerts = false;
-            App.ScreenUpdating = false;
-            App.EnableEvents = false;
-            App.AskToUpdateLinks = false;
-            App.AlertBeforeOverwriting = false;
+            KeepQuiet();
 
             MacrosBlocked = Com.Try(() => ((dynamic)App).AutomationSecurity = 3);
         }
@@ -79,6 +77,53 @@ public sealed class ExcelSession : IDisposable
         }
 
         Startup = startup.Elapsed;
+    }
+
+    private void KeepQuiet()
+    {
+        App.Visible = false;
+        App.DisplayAlerts = false;
+        App.ScreenUpdating = false;
+        App.EnableEvents = false;
+        App.AskToUpdateLinks = false;
+        App.AlertBeforeOverwriting = false;
+    }
+
+    public string? WhyNotReadyForNextFile()
+    {
+        if (ExitCodeOf(_excelProcess) is not null) return "zakończył się";
+        if (!IsResponding()) return "nie odpowiada";
+
+        try
+        {
+            int open = App.Workbooks.Count;
+            if (open > 0) return $"ma jeszcze otwarte skoroszyty ({open})";
+
+            KeepQuiet();
+            return null;
+        }
+        catch (Exception exception) when (Com.SaysNo(exception) || Com.SessionIsDead(exception))
+        {
+            return exception.Message.Trim();
+        }
+    }
+
+    public long MemoryBytes() => MemoryOf(process => process.PrivateMemorySize64);
+
+    private long MemoryOf(Func<Process, long> read)
+    {
+        if (_excelProcess is null) return 0;
+
+        try
+        {
+            _excelProcess.Refresh();
+            return read(_excelProcess);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException
+                                              or System.ComponentModel.Win32Exception or NotSupportedException)
+        {
+            return 0;
+        }
     }
 
     private static int ProcessOf(IntPtr window)
@@ -124,6 +169,7 @@ public sealed class ExcelSession : IDisposable
     {
         var parts = new List<string> { $"sam proces {Shutdown.Text()}" };
         if (Quitting >= TimeSpan.FromSeconds(1)) parts.Add($"z czego Quit {Quitting.Text()}");
+        if (PeakMemoryBytes > 0) parts.Add($"najwięcej pamięci {PeakMemoryBytes / 1073741824.0:0.0} GB");
 
         if (Crashed) parts.Add($"awaria, kod {ExitCodeText()}");
 
@@ -300,6 +346,7 @@ public sealed class ExcelSession : IDisposable
         if (_disposed) return;
         _disposed = true;
 
+        PeakMemoryBytes = MemoryOf(process => process.PeakPagedMemorySize64);
         var shutdown = Stopwatch.StartNew();
 
         if (IsResponding())

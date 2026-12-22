@@ -162,6 +162,11 @@ public sealed partial class SplitConfig
                 $"PowerPivot.ParallelFiles musi być od 1 do {PowerPivotOptions.MaxParallelFiles} - jest " +
                 $"{PowerPivot.ParallelFiles}. To liczba plików tworzonych naraz, każdy w osobnym Excelu; 1 = jeden po drugim.");
 
+        if (PowerPivot.FilesPerExcel is < 1 or > PowerPivotOptions.MaxFilesPerExcel)
+            throw new InvalidOperationException(
+                $"PowerPivot.FilesPerExcel musi być od 1 do {PowerPivotOptions.MaxFilesPerExcel} - jest " +
+                $"{PowerPivot.FilesPerExcel}. To liczba plików, które jeden Excel robi po kolei; 1 = każdy plik ma własnego Excela.");
+
         foreach (var query in PowerPivot.Queries)
         {
             if (string.Equals(query.Name, PowerPivot.SplitTable, StringComparison.OrdinalIgnoreCase)

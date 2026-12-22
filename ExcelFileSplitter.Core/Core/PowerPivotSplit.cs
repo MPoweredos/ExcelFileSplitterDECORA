@@ -23,8 +23,8 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
     private string? _expandedCopyPath;
     private List<CollapsedPivot> _expandedInCopy = [];
     private CacheSlicer? _slicer;
-    // Excel, który utworzył plik i czeka, żeby go sprawdzić. Przy kilku plikach naraz każdy wątek ma własny.
-    private readonly ThreadLocal<ExcelSession?> _sessionToVerify = new(trackAllValues: true);
+    private ExcelReuse _reuse = new(filesPerExcel: 1, memoryLimitBytes: 0);
+    private WorkerExcels? _workerExcels;
     private int _skippedQueriesReported;
     private bool _queriesSkippedInCopy;
 
@@ -36,8 +36,29 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         _referenceTables = referenceTables;
     }
 
+    // Wszystko, co dotyka Excela przy tworzeniu pliku odbiorcy, idzie przez te pola: testy podstawiają tu
+    // udawanego Excela i sprawdzają kolejność prób oraz to, kiedy Excel zostaje na następny plik.
+    internal delegate DateTime FileProcessor(
+        IExcelProcess excel, Recipient recipient, string outputPath, string splitValue, CacheSlice? slice, bool fromCopy,
+        IProgressReporter reporter);
+
+    internal delegate VerificationResult FileVerifier(
+        IExcelProcess excel, string outputPath, Recipient recipient, IProgressReporter reporter);
+
+    internal Func<IExcelProcess> StartExcel { get; init; } = () => new ExcelSession();
+
+    internal FileProcessor? ProcessFile { get; init; }
+
+    internal FileVerifier? VerifyFile { get; init; }
+
+    internal Func<MachineMemory> ReadMachineMemory { get; init; } = MachineMemory.Now;
+
+    private WorkerExcels Excels => _workerExcels ??= new WorkerExcels(_reuse, StartExcel, ReadMachineMemory);
+
     public void PrepareOnce(IProgressReporter reporter)
     {
+        PrepareExcelReuse(reporter);
+
         string path = _config.WorkbookToProcess();
         try
         {
@@ -58,6 +79,30 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
 
         PrepareCacheSlices(reporter);
         if (_collapsedPivots.Count > 0) PrepareExpandedCopy(reporter);
+    }
+
+    private void PrepareExcelReuse(IProgressReporter reporter)
+    {
+        PowerPivotOptions options = _config.PowerPivot;
+        if (options.FilesPerExcel > 1 && !_config.Verify)
+            reporter.Warning($"FilesPerExcel = {options.FilesPerExcel} działa tylko z weryfikacją plików, a Verify jest " +
+                             "wyłączone - każdy plik dostanie własnego Excela");
+
+        List<string> notVerifiable = SplitVerifier.FilteredButNotVerifiable(_config, _referenceTables);
+        if (options.FilesPerExcel > 1 && _config.Verify && notVerifiable.Count > 0)
+            reporter.Warning($"weryfikacja nie sprawdzi filtrowanych zapytań: {string.Join(", ", notVerifiable)} (w modelu " +
+                             "nie ma ich kolumny filtra), dlatego mimo FilesPerExcel = " +
+                             $"{options.FilesPerExcel} każdy plik dostanie własnego Excela");
+
+        _reuse = new ExcelReuse(
+            _config.Verify && notVerifiable.Count == 0 ? options.FilesPerExcel : 1,
+            ExcelReuse.MemoryLimitFor(ReadMachineMemory().TotalBytes, options.ParallelFiles));
+        _workerExcels = new WorkerExcels(_reuse, StartExcel, ReadMachineMemory);
+
+        if (_reuse.On)
+            reporter.Detail($"jeden Excel robi po kolei do {_reuse.FilesPerExcel} plików. Wymieniam go wcześniej, gdy " +
+                            "coś się w nim nie uda albo gdy po zamknięciu pliku nadal zajmuje ponad " +
+                            $"{ExcelReuse.Gigabytes(_reuse.MemoryLimitBytes)} pamięci");
     }
 
     private void PrepareCacheSlices(IProgressReporter reporter)
@@ -100,7 +145,8 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
             File.Copy(source, path, overwrite: true);
             File.SetAttributes(path, FileAttributes.Normal);
 
-            session = Fresh(what, reporter);
+            session = new ExcelSession();
+            reporter.Detail($"{what}start Excela {session.Startup.Text()}");
             workbook = session.OpenWorkbook(path);
             ExcelSession.ReleaseUnusedComObjects();
 
@@ -135,19 +181,24 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         }
         finally
         {
-            if (session is not null) Close(what, session, workbook, reporter);
+            if (session is not null)
+            {
+                ExcelSession.CloseWorkbook(workbook, save: false);
+                WorkerExcels.Quit(what, session, reporter);
+            }
+
             if (!ready) DeleteFile(path);
         }
     }
 
     public int FilesAtOnce => _config.PowerPivot.ParallelFiles;
 
-    public void EndWorker(IProgressReporter reporter) => DiscardSessionToVerify(reporter);
+    public void EndWorker(IProgressReporter reporter) => Excels.EndWorker(reporter);
 
     public void Dispose()
     {
-        foreach (ExcelSession? pending in _sessionToVerify.Values) pending?.Dispose();
-        _sessionToVerify.Dispose();
+        _workerExcels?.Dispose();
+        _workerExcels = null;
 
         _slicer?.Dispose();
         _slicer = null;
@@ -170,82 +221,85 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         }
     }
 
-    private static ExcelSession Fresh(string what, IProgressReporter reporter)
-    {
-        var session = new ExcelSession();
-        reporter.Detail($"{what}start Excela {session.Startup.Text()}");
-        return session;
-    }
-
-    private static void Close(string what, ExcelSession session, Excel.Workbook? workbook, IProgressReporter reporter)
-    {
-        var closing = Stopwatch.StartNew();
-        ExcelSession.CloseWorkbook(workbook, save: false);
-        session.Dispose();
-
-        reporter.Detail($"{what}zamknięcie Excela {closing.Elapsed.Text()} ({session.DescribeShutdown()})");
-        if (session.Crashed)
-            reporter.Warning($"{what}Excel zakończył się awarią (kod {session.ExitCodeText()}). Jeśli w tle pojawił " +
-                             "się wtedy pusty Excel, to Windows uruchomił go ponownie po tej awarii - można go zamknąć");
-    }
-
-    private void DiscardSessionToVerify(IProgressReporter reporter)
-    {
-        ExcelSession? pending = _sessionToVerify.Value;
-        if (pending is null) return;
-
-        _sessionToVerify.Value = null;
-        Close("", pending, workbook: null, reporter);
-    }
-
     public IVerificationResult Verify(
         string outputPath, Recipient recipient, SplitEvidence? evidence, IProgressReporter reporter)
     {
-        ExcelSession? sameExcel = _sessionToVerify.Value;
-        _sessionToVerify.Value = null;
-
-        if (sameExcel is not null)
+        VerificationResult result = VerifyOnce(outputPath, recipient, reporter);
+        if (!result.Ok && Excels.FileInReusedExcel)
         {
-            VerificationResult inSameExcel;
+            reporter.Warning($"{result.Summary()} - ten plik powstał w Excelu, który robił już inne pliki, więc tworzę " +
+                             "go jeszcze raz od początku, na nowym Excelu; liczy się tylko wynik tej drugiej próby");
+
+            CreateRecipientWorkbook(recipient, outputPath, reporter);
+            result = VerifyOnce(outputPath, recipient, reporter);
+
+            if (result.Ok && _reuse.TurnOff())
+                reporter.Warning("na nowym Excelu ten plik jest dobry, więc zawiódł Excel używany do kilku plików - do " +
+                                 "końca przebiegu każdy plik dostanie własnego Excela. Pliki, które powstały wcześniej, " +
+                                 "przeszły weryfikację każdy z osobna");
+        }
+
+        Excels.NoteFileVerified();
+        return result;
+    }
+
+    private VerificationResult VerifyOnce(string outputPath, Recipient recipient, IProgressReporter reporter)
+    {
+        FileVerifier verify = VerifyFile ?? VerifyInExcel;
+
+        if (Excels.WaitingForVerification is IExcelProcess sameExcel)
+        {
+            VerificationResult? inSameExcel = null;
             try
             {
-                inSameExcel = SplitVerifier.VerifyRecipientFile(
-                    sameExcel, outputPath, _config, recipient, _allSplitColumnValues, _referenceTables, reporter);
+                inSameExcel = verify(sameExcel, outputPath, recipient, reporter);
             }
             finally
             {
-                Close("", sameExcel, workbook: null, reporter);
+                if (inSameExcel is { Ok: true }) Excels.KeepForNextFile(reporter);
+                else Excels.Close(reporter);
             }
 
             if (inSameExcel.Error is null) return inSameExcel;
 
             reporter.Warning($"weryfikacja w Excelu, który tworzył plik, nie powiodła się ({inSameExcel.Error.Trim()}) - " +
                              "powtarzam ją na nowym Excelu");
+            if (Excels.FileInReusedExcel) Excels.NoteProblem(reporter);
         }
 
-        ExcelSession session = Fresh("weryfikacja: ", reporter);
+        const string what = "weryfikacja: ";
+        IExcelProcess fresh = StartExcel();
+        reporter.Detail($"{what}start Excela {fresh.Startup.Text()}");
         try
         {
-            return SplitVerifier.VerifyRecipientFile(
-                session, outputPath, _config, recipient, _allSplitColumnValues, _referenceTables, reporter);
+            return verify(fresh, outputPath, recipient, reporter);
         }
         finally
         {
-            Close("weryfikacja: ", session, workbook: null, reporter);
+            WorkerExcels.Quit(what, fresh, reporter);
         }
     }
 
+    private VerificationResult VerifyInExcel(
+        IExcelProcess excel, string outputPath, Recipient recipient, IProgressReporter reporter) =>
+        SplitVerifier.VerifyRecipientFile(
+            (ExcelSession)excel, outputPath, _config, recipient, _allSplitColumnValues, _referenceTables, reporter);
+
     public SplitEvidence? CreateRecipientWorkbook(Recipient recipient, string outputPath, IProgressReporter reporter)
     {
-        DiscardSessionToVerify(reporter);
+        if (Excels.WaitingForVerification is not null) Excels.Close(reporter);
         _slicer?.DeleteLeftovers();
 
         string splitValue = CacheSlicer.SplitValueFor(recipient.Keys.Select(key => key.Values[0]));
         CacheSlice? slice = SliceCache(splitValue, reporter);
         bool fromCopy = _expandedCopyPath is not null;
+
+        // Próba w używanym Excelu jest dodatkowa: gdy się nie uda, plik ma jeszcze tyle samo prób na nowym Excelu,
+        // ile miałby bez tego ustawienia. Po błędzie Excel jest zamykany, więc taka próba zdarza się najwyżej raz.
+        bool secondChance = true;
         try
         {
-            for (int attempt = 1; ; attempt++)
+            while (true)
             {
                 try
                 {
@@ -253,36 +307,48 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
                     CheckQueriesRefreshedInFile(outputPath, refreshStarted, reporter);
                     return null;
                 }
-                catch (RefreshNotConfirmedException exception) when (attempt == 1)
+                catch (RefreshNotConfirmedException exception) when (secondChance || Excels.FileInReusedExcel)
                 {
-                    reporter.Warning($"{exception.Summary} - tworzę ten plik jeszcze raz od początku, na nowym " +
-                                     "Excelu; jeśli i wtedy się nie potwierdzi, plik dostanie _NIE_WYSYŁAĆ");
+                    bool inReusedExcel = Excels.FileInReusedExcel;
+                    reporter.Warning($"{exception.Summary} - tworzę ten plik jeszcze raz od początku, na nowym Excelu" +
+                                     (inReusedExcel
+                                         ? " (ten robił już inne pliki)"
+                                         : "; jeśli i wtedy się nie potwierdzi, plik dostanie _NIE_WYSYŁAĆ"));
                     if (exception.FileWasSaved) DescribeModelInFile(outputPath, reporter);
-                    DiscardSessionToVerify(reporter);
+                    Excels.Close(reporter);
+
+                    if (inReusedExcel) Excels.NoteProblem(reporter);
+                    else secondChance = false;
                 }
-                catch (ParamsTableNotFoundException exception) when (attempt == 1)
+                catch (ParamsTableNotFoundException exception) when (secondChance || Excels.FileInReusedExcel)
                 {
+                    bool inReusedExcel = Excels.FileInReusedExcel;
                     reporter.Warning($"w otwartym pliku nie ma tabeli parametrów '{_config.PowerPivot.ParamsTable}' " +
                                      $"{exception.Opened}; {DescribeFilesAndDisk(outputPath)} - tworzę ten plik " +
                                      "jeszcze raz" + (fromCopy
                                          ? ", tym razem wprost z przygotowanego skoroszytu (tabele przestawne " +
                                            "rozwinie sam)"
                                          : "") +
-                                     "; jeśli i wtedy się nie uda, plik nie powstanie");
+                                     (inReusedExcel
+                                         ? ", na nowym Excelu (ten robił już inne pliki)"
+                                         : "; jeśli i wtedy się nie uda, plik nie powstanie"));
                     fromCopy = false;
-                    DiscardSessionToVerify(reporter);
+                    Excels.Close(reporter);
+
+                    if (inReusedExcel) Excels.NoteProblem(reporter);
+                    else secondChance = false;
                 }
             }
         }
         catch
         {
-            DiscardSessionToVerify(reporter);
+            Excels.Close(reporter);
             throw;
         }
         finally
         {
-            // Excel czekający na weryfikację może jeszcze trzymać pliki wycinka - wtedy skasuje go
-            // DeleteLeftovers przed następnym plikiem albo Dispose po ostatnim.
+            // Excel, który zostaje na weryfikację albo na następny plik, może jeszcze trzymać pliki wycinka - wtedy
+            // skasuje go DeleteLeftovers przed którymś z następnych plików albo Dispose po ostatnim.
             if (slice is not null) _slicer?.Delete(slice.Folder);
         }
     }
@@ -346,16 +412,27 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         Recipient recipient, string outputPath, string splitValue, CacheSlice? slice, bool fromCopy,
         IProgressReporter reporter)
     {
-        try
+        bool excelDiedBefore = false;
+        while (true)
         {
-            return CopyAndProcess(recipient, outputPath, splitValue, slice, fromCopy, reporter);
-        }
-        catch (Exception exception) when (Com.SessionIsDead(exception))
-        {
-            DiscardSessionToVerify(reporter);
-            reporter.Warning($"Excel przestał działać w trakcie tworzenia pliku ({exception.Message.Trim()}) - " +
-                             "zaczynam ten plik od nowa, na nowym Excelu");
-            return CopyAndProcess(recipient, outputPath, splitValue, slice, fromCopy, reporter);
+            try
+            {
+                return CopyAndProcess(recipient, outputPath, splitValue, slice, fromCopy, reporter);
+            }
+            catch (Exception exception) when (Excels.FileInReusedExcel && Com.WorthRetryingOnFreshExcel(exception))
+            {
+                Excels.Close(reporter);
+                reporter.Warning($"nie udało się utworzyć pliku w Excelu, który robił już inne pliki " +
+                                 $"({exception.Message.Trim()}) - zaczynam ten plik od nowa, na nowym Excelu");
+                Excels.NoteProblem(reporter);
+            }
+            catch (Exception exception) when (!excelDiedBefore && Com.SessionIsDead(exception))
+            {
+                excelDiedBefore = true;
+                Excels.Close(reporter);
+                reporter.Warning($"Excel przestał działać w trakcie tworzenia pliku ({exception.Message.Trim()}) - " +
+                                 "zaczynam ten plik od nowa, na nowym Excelu");
+            }
         }
     }
 
@@ -363,6 +440,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         Recipient recipient, string outputPath, string splitValue, CacheSlice? slice, bool fromCopy,
         IProgressReporter reporter)
     {
+        Excels.BeginAttempt();
         fromCopy = fromCopy && _expandedCopyPath is not null;
 
         var copying = Stopwatch.StartNew();
@@ -370,14 +448,21 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         File.SetAttributes(outputPath, FileAttributes.Normal);
         reporter.Detail($"kopia skoroszytu {copying.Elapsed.Text()}");
 
+        bool done = false;
         try
         {
-            return ProcessInExcel(recipient, outputPath, splitValue, slice, fromCopy, reporter);
+            IExcelProcess excel = Excels.Take(reporter);
+            DateTime refreshStarted = (ProcessFile ?? ProcessInExcel)(
+                excel, recipient, outputPath, splitValue, slice, fromCopy, reporter);
+            done = true;
+            return refreshStarted;
         }
-        catch
+        finally
         {
-            DeleteUnprocessedCopy(outputPath, reporter);
-            throw;
+            if (done && _config.Verify) Excels.KeepForVerification();
+            else Excels.Close(reporter);
+
+            if (!done) DeleteUnprocessedCopy(outputPath, reporter);
         }
     }
 
@@ -408,13 +493,12 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         pivots.Where(pivot => recipient.SheetsToKeep.Contains(pivot.Table.Sheet, StringComparer.OrdinalIgnoreCase));
 
     private DateTime ProcessInExcel(
-        Recipient recipient, string outputPath, string splitValue, CacheSlice? slice, bool fromCopy,
-        IProgressReporter reporter)
+        IExcelProcess excel, Recipient recipient, string outputPath, string splitValue, CacheSlice? slice,
+        bool fromCopy, IProgressReporter reporter)
     {
-        ExcelSession session = Fresh("", reporter);
+        var session = (ExcelSession)excel;
 
         Excel.Workbook? workbook = null;
-        bool keepForVerification = false;
         DateTime refreshStarted;
         try
         {
@@ -480,14 +564,12 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
                 stopwatch.Restart();
                 ExcelSession.CloseWorkbook(workbook, save: false);
                 workbook = null;
-                keepForVerification = true;
                 reporter.Detail($"zamknięcie skoroszytu {stopwatch.Elapsed.Text()} - ten sam Excel sprawdzi plik");
             }
         }
         finally
         {
-            if (keepForVerification) _sessionToVerify.Value = session;
-            else Close("", session, workbook, reporter);
+            ExcelSession.CloseWorkbook(workbook, save: false);
         }
 
         return refreshStarted;
@@ -510,8 +592,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
 
     private void DescribeModelInFile(string outputPath, IProgressReporter reporter)
     {
-        ExcelSession? session = _sessionToVerify.Value;
-        if (session is null) return;
+        if (Excels.WaitingForVerification is not ExcelSession session) return;
 
         try
         {

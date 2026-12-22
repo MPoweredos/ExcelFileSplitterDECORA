@@ -5,6 +5,7 @@ namespace ExcelFileSplitter.Interop;
 public sealed class ModelQuery : IDisposable
 {
     private readonly dynamic _adoConnection;
+    private bool _disposed;
 
     public ModelQuery(Excel.Workbook workbook)
     {
@@ -185,5 +186,11 @@ public sealed class ModelQuery : IDisposable
         return header;
     }
 
-    public void Dispose() => ExcelSession.ReleaseComObject(_adoConnection);
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        ExcelSession.ReleaseComObject(_adoConnection);
+    }
 }

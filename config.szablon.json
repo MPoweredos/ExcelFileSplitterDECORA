@@ -40,6 +40,7 @@
     "UseCache": true,
     "SliceCache": true,
     "ParallelFiles": 1,
+    "FilesPerExcel": 1,
     "RefreshPivotCaches": false,
     "CacheSelfCheck": true,
     "ParamsTable": "Params",

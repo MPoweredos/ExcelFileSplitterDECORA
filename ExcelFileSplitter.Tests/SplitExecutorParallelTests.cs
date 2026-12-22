@@ -234,7 +234,7 @@ public class SplitExecutorParallelTests : IDisposable
 
         Assert.Equal(3, outcomes.Count);
         Assert.All(strategy.CreatedOn.Values, id => Assert.Equal(Environment.CurrentManagedThreadId, id));
-        Assert.Empty(strategy.EndedOn);
+        Assert.Equal([Environment.CurrentManagedThreadId], strategy.EndedOn);
     }
 
     [Fact]

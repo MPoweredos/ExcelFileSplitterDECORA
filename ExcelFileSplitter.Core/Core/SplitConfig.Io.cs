@@ -101,6 +101,13 @@ public sealed partial class SplitConfig
         //                        pamięci, bo każdy Excel trzyma własną kopię modelu.
         //                        Kontrole i weryfikacja są te same co przy 1.
         //                        W oknie ustawia go pole "Plików naraz" w ostatnim kroku.
+        //   "FilesPerExcel"      ile plików po kolei robi jeden Excel, zanim zastąpi go nowy
+        //                        (1-10, domyślnie 1 = każdy plik ma własnego). Oszczędza
+        //                        uruchamianie i zamykanie Excela przy każdym pliku. Po błędzie
+        //                        albo gdy Excel zajmie za dużo pamięci, wymieniamy go
+        //                        wcześniej, a nieudany plik powstaje od nowa na nowym Excelu.
+        //                        Działa tylko z weryfikacją ("Verify": true).
+        //                        W oknie ustawia go pole "Plików na jeden Excel".
         //   "RefreshPivotCaches" dodatkowy przebieg po cache'ach tabel przestawnych.
         //                        Bardzo wolny, RefreshAll odświeża je samo - włącz tylko,
         //                        gdy w gotowych plikach zobaczysz nieaktualne przestawne.

@@ -21,6 +21,14 @@ public sealed class PowerPivotOptions
 
     public const int MaxParallelFiles = 6;
 
+    /// <summary>
+    /// Ile plików po kolei robi jeden Excel, zanim ustąpi nowemu. 1 = każdy plik ma własnego. Działa tylko
+    /// z weryfikacją.
+    /// </summary>
+    public int FilesPerExcel { get; set; } = 1;
+
+    public const int MaxFilesPerExcel = 10;
+
     public bool CacheSelfCheck { get; set; } = true;
 
     public string ParamsTable { get; set; } = "Params";

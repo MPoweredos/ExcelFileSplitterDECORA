@@ -36,8 +36,8 @@ public interface ISplitStrategy : IDisposable
 }
 
 /// <summary>
-/// Strategia, która umie tworzyć kilka plików naraz: każdy plik powstaje na osobnym wątku STA, we własnym Excelu,
-/// a <see cref="ISplitStrategy.CreateRecipientWorkbook"/> i <see cref="ISplitStrategy.Verify"/> jednego pliku
+/// Strategia, która umie tworzyć kilka plików naraz: każdy wątek STA ma własnego Excela, a
+/// <see cref="ISplitStrategy.CreateRecipientWorkbook"/> i <see cref="ISplitStrategy.Verify"/> jednego pliku
 /// wołane są zawsze na tym samym wątku.
 /// </summary>
 public interface IParallelSplitStrategy : ISplitStrategy
@@ -45,7 +45,10 @@ public interface IParallelSplitStrategy : ISplitStrategy
     /// <summary>Ile plików naraz; 1 = jeden po drugim.</summary>
     int FilesAtOnce { get; }
 
-    /// <summary>Woła go wątek roboczy przed końcem: zwalnia to, co ten wątek jeszcze trzyma.</summary>
+    /// <summary>
+    /// Woła go po ostatnim pliku wątek, który tworzył pliki (także przy pracy jeden po drugim): zwalnia to, co ten
+    /// wątek jeszcze trzyma.
+    /// </summary>
     void EndWorker(IProgressReporter reporter);
 }
 
@@ -90,15 +93,22 @@ public static class SplitExecutor
         CancellationToken cancellation)
     {
         var outcomes = new List<SplitOutcome>();
-        for (int i = 0; i < recipients.Count; i++)
+        try
         {
-            if (cancellation.IsCancellationRequested)
+            for (int i = 0; i < recipients.Count; i++)
             {
-                reporter.Warning(Cancelled(outcomes.Count, recipients.Count));
-                break;
-            }
+                if (cancellation.IsCancellationRequested)
+                {
+                    reporter.Warning(Cancelled(outcomes.Count, recipients.Count));
+                    break;
+                }
 
-            outcomes.Add(CreateOne(config, recipients, i, strategy, reporter));
+                outcomes.Add(CreateOne(config, recipients, i, strategy, reporter));
+            }
+        }
+        finally
+        {
+            (strategy as IParallelSplitStrategy)?.EndWorker(reporter);
         }
 
         return outcomes;

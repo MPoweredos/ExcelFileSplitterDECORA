@@ -27,7 +27,7 @@ public partial class Step5Run : UserControl, IWizardStep
 
     private bool _readyToStart;
 
-    private bool _showingParallelFiles;
+    private bool _showingExcelOptions;
 
     public Step5Run(IWizardHost host)
     {
@@ -35,6 +35,7 @@ public partial class Step5Run : UserControl, IWizardStep
         InitializeComponent();
         ListaLogu.ItemsSource = _host.LogLines;
         PolePlikowNaraz.ItemsSource = Enumerable.Range(1, PowerPivotOptions.MaxParallelFiles).ToList();
+        PolePlikowNaExcel.ItemsSource = Enumerable.Range(1, PowerPivotOptions.MaxFilesPerExcel).ToList();
     }
 
     public string Title => "5. Podsumowanie i podział";
@@ -52,7 +53,7 @@ public partial class Step5Run : UserControl, IWizardStep
         _planned = 0;
 
         SplitConfig config = _host.State.Config;
-        ShowParallelFiles(config);
+        ShowExcelOptions(config);
 
         var blockers = new List<string>();
 
@@ -225,7 +226,7 @@ public partial class Step5Run : UserControl, IWizardStep
 
         PrzyciskStart.IsEnabled = false;
         PrzyciskPrzerwij.IsEnabled = true;
-        PolePlikowNaraz.IsEnabled = false;
+        UstawieniaExceli.IsEnabled = false;
         Wynik.Text = "";
         _host.LogLines.Clear();
 
@@ -255,7 +256,7 @@ public partial class Step5Run : UserControl, IWizardStep
         finally
         {
             PrzyciskPrzerwij.IsEnabled = false;
-            PolePlikowNaraz.IsEnabled = true;
+            UstawieniaExceli.IsEnabled = true;
             ShowSelectionCount();
         }
     }
@@ -291,25 +292,29 @@ public partial class Step5Run : UserControl, IWizardStep
         _host.Log(new ProgressLine(ProgressKind.Warning, "Przerywam po skończeniu plików, które są w toku..."));
     }
 
-    private void ShowParallelFiles(SplitConfig config)
+    private void ShowExcelOptions(SplitConfig config)
     {
-        Visibility visibility = config.Mode == SplitMode.PowerPivot ? Visibility.Visible : Visibility.Collapsed;
-        EtykietaNaraz.Visibility = visibility;
-        PolePlikowNaraz.Visibility = visibility;
+        UstawieniaExceli.Visibility = config.Mode == SplitMode.PowerPivot ? Visibility.Visible : Visibility.Collapsed;
 
-        _showingParallelFiles = true;
+        _showingExcelOptions = true;
         PolePlikowNaraz.SelectedItem = config.PowerPivot.ParallelFiles is >= 1 and <= PowerPivotOptions.MaxParallelFiles
             ? config.PowerPivot.ParallelFiles
             : null;
-        _showingParallelFiles = false;
+        PolePlikowNaExcel.SelectedItem = config.PowerPivot.FilesPerExcel is >= 1 and <= PowerPivotOptions.MaxFilesPerExcel
+            ? config.PowerPivot.FilesPerExcel
+            : null;
+        _showingExcelOptions = false;
     }
 
-    private void PlikowNaraz_Changed(object sender, SelectionChangedEventArgs e)
+    private void UstawieniaExceli_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (_showingParallelFiles || PolePlikowNaraz.SelectedItem is not int value) return;
+        if (_showingExcelOptions) return;
 
-        _host.State.Config.PowerPivot.ParallelFiles = value;
-        foreach (PassRun run in _runs) run.Config.PowerPivot.ParallelFiles = value;
+        foreach (SplitConfig config in _runs.Select(run => run.Config).Prepend(_host.State.Config))
+        {
+            if (PolePlikowNaraz.SelectedItem is int atOnce) config.PowerPivot.ParallelFiles = atOnce;
+            if (PolePlikowNaExcel.SelectedItem is int perExcel) config.PowerPivot.FilesPerExcel = perExcel;
+        }
     }
 
     public sealed class PlanRow(string path, string file, string onDisk, string pass, string values, string sheets)

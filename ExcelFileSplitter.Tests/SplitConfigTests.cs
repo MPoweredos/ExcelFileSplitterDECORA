@@ -134,6 +134,31 @@ public class SplitConfigTests : IDisposable
         config.Validate();
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(PowerPivotOptions.MaxFilesPerExcel + 1)]
+    public void Liczba_plikow_na_Excela_spoza_zakresu_jest_odrzucana(int filesPerExcel)
+    {
+        var config = ValidConfig();
+        config.PowerPivot.FilesPerExcel = filesPerExcel;
+
+        var error = Assert.Throws<InvalidOperationException>(config.Validate);
+        Assert.Contains("FilesPerExcel", error.Message);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(PowerPivotOptions.MaxFilesPerExcel)]
+    public void Liczba_plikow_na_Excela_w_zakresie_przechodzi(int filesPerExcel)
+    {
+        var config = ValidConfig();
+        config.PowerPivot.FilesPerExcel = filesPerExcel;
+
+        config.Validate();
+    }
+
     [Fact]
     public void UseCache_bez_CacheFolder_jest_odrzucany()
     {

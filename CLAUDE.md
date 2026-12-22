@@ -12,7 +12,8 @@ PowerPivot”: https://claude.ai/artifact/8Gx23B9bQN9WzNuQrT58Nm
 - `ExcelFileSplitter.Core/Core` – logika podziału: `SplitExecutor` (pętla po odbiorcach, kwarantanna
   `_NIE_WYSYŁAĆ`), `WorksheetSplit` (dane w arkuszu), `PowerPivotSplit` (dane w modelu),
   `WorkbookPreparer` (wstawia do skoroszytu filtry M i przełącznik cache), `ModelCacheBuilder` (zrzut
-  modelu do CSV), `CacheSlicer` (wycinki cache na odbiorcę), `SplitVerifier` (kontrola gotowego pliku).
+  modelu do CSV), `CacheSlicer` (wycinki cache na odbiorcę), `SplitVerifier` (kontrola gotowego pliku), `WorkerExcels`
+  i `ExcelReuse` (Excel każdego wątku i zasady używania go do kilku plików).
 - `ExcelFileSplitter.Core/Interop` – opakowania COM: `ExcelSession`, `Com.Or`/`Com.Try`,
   `CollapsedPivots`, `ConnectionOnlyQueries`, `WorksheetTable`.
 - `ExcelFileSplitter.Ui` – kreator WPF (`Wizard/`), uruchamiany jako `PodzialPlikow.exe`.
@@ -40,6 +41,9 @@ wysyłając log przebiegu.
 - Każdy plik przechodzi kontrolę odświeżenia (daty w modelu i zapis odświeżenia w DataMashup) oraz
   weryfikację. Plik, który nie przeszedł, dostaje `_NIE_WYSYŁAĆ` albo jest kasowany.
 - Nieprzetworzona kopia ma dane wszystkich odbiorców: przy błędzie zawsze ją kasujemy.
+- Jeden Excel robi kilka plików tylko wtedy, gdy weryfikacja jest włączona i widzi każdą filtrowaną tabelę.
+  Excel, w którym coś się nie udało, nigdy nie zostaje na następny plik, a nieudany plik powstaje od zera na
+  nowym Excelu.
 
 ## Konwencje
 

@@ -96,6 +96,7 @@ public static class SplitVerifier
             var tables = ModelSchema.ReadTables(workbook, model, countRows: false);
             var schemaDifferences = ModelSchema.FindDifferences(referenceTables, tables);
             var keyProblems = FindOrphanFactKeys(model, config);
+            keyProblems.AddRange(FindForeignFilterValues(model, config, tables, expectedValues));
             var staleSlicerItems = FindStaleSlicerItems(workbook, model, reporter);
             var stalePivotMembers = FindStalePivotMembers(cachedFields, model);
 
@@ -110,6 +111,9 @@ public static class SplitVerifier
                 legalInOtherColumns = null;
             }
 
+            // Najpierw połączenie z modelem, potem skoroszyt: ten sam Excel może robić następny plik i nie powinien
+            // trzymać w pamięci modelu z tego.
+            model.Dispose();
             ExcelSession.CloseWorkbook(workbook, save: false);
             workbook = null;
 
@@ -153,6 +157,56 @@ public static class SplitVerifier
         }
 
         return (leaks, nameCoincidences);
+    }
+
+    /// <summary>
+    /// Zapytania filtrowane wprost po wartości odbiorcy, inne niż tabela podziału. Tabelę podziału sprawdza
+    /// <see cref="VerificationResult.ForeignValues"/>, a filtrowane przez klucz - <see cref="FindOrphanFactKeys"/>.
+    /// </summary>
+    private static IEnumerable<QuerySpec> FilteredDirectly(SplitConfig config) =>
+        config.PowerPivot.Queries.Where(query =>
+            query.KeyFrom is null && !string.IsNullOrWhiteSpace(query.FilterColumn)
+            && !(string.Equals(query.Name, config.PowerPivot.SplitTable, StringComparison.OrdinalIgnoreCase)
+                 && string.Equals(query.FilterColumn, config.SplitColumn, StringComparison.OrdinalIgnoreCase)));
+
+    private static bool IsInModel(QuerySpec query, IReadOnlyList<ModelTableInfo> tables) =>
+        tables.Any(table => string.Equals(table.Name, query.Name, StringComparison.OrdinalIgnoreCase)
+                            && table.Columns.Any(column =>
+                                string.Equals(column.Name, query.FilterColumn, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Filtrowane zapytania, których weryfikacja nie sprawdzi, bo w modelu nie ma ich kolumny filtra.</summary>
+    internal static List<string> FilteredButNotVerifiable(SplitConfig config, IReadOnlyList<ModelTableInfo> tables) =>
+        FilteredDirectly(config).Where(query => !IsInModel(query, tables)).Select(query => query.Name).ToList();
+
+    private static List<string> FindForeignFilterValues(
+        ModelQuery model, SplitConfig config, IReadOnlyList<ModelTableInfo> tables, IReadOnlyList<string> expectedValues)
+    {
+        var problems = new List<string>();
+        foreach (QuerySpec query in FilteredDirectly(config).Where(query => IsInModel(query, tables)))
+        {
+            try
+            {
+                string? problem = ForeignFilterValues(
+                    query, model.ReadDistinctValues(query.Name, query.FilterColumn!), expectedValues);
+                if (problem is not null) problems.Add(problem);
+            }
+            catch (Exception exception)
+            {
+                problems.Add($"'{query.Name}': nie udało się sprawdzić kolumny [{query.FilterColumn}] ({exception.Message})");
+            }
+        }
+        return problems;
+    }
+
+    /// <summary>Filtr M zostawia tylko wartości odbiorcy, co do znaku, więc każda inna to dane kogoś innego.</summary>
+    internal static string? ForeignFilterValues(
+        QuerySpec query, IReadOnlyList<string> valuesInModel, IReadOnlyList<string> expectedValues)
+    {
+        List<string> foreign = valuesInModel.Except(expectedValues, StringComparer.Ordinal).ToList();
+        return foreign.Count == 0
+            ? null
+            : $"'{query.Name}' ma w kolumnie [{query.FilterColumn}] obce wartości ({foreign.Count}): " +
+              $"{string.Join(", ", foreign.Take(5))} - dane innych odbiorców";
     }
 
     private static List<string> FindOrphanFactKeys(ModelQuery model, SplitConfig config)
