@@ -44,6 +44,12 @@ public sealed partial class SplitConfig : IKeySelection
 
     public bool Verify { get; set; } = true;
 
+    /// <summary>Czy porównywać liczbę wierszy w gotowym pliku z tym, ile odbiorca powinien dostać.</summary>
+    public bool CheckCompleteness { get; set; }
+
+    /// <summary>Czy po podziale zapisać raport z przebiegu w podfolderze folderu wynikowego.</summary>
+    public bool SaveReport { get; set; }
+
     /// <summary>Od ilu MB raport z dysku sieciowego dostaje kopię na dysku lokalnym; 0 = nigdy.</summary>
     public int LocalCopyOverMegabytes { get; set; } = LocalWork.DefaultMegabytes;
 

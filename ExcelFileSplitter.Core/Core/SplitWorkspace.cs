@@ -343,15 +343,22 @@ public sealed class SplitWorkspace : IDisposable
 
     /// <summary>Wszystko, co dzieje się po kliknięciu Start.</summary>
     public StartResult Start(
-        SplitConfig config, StartOrder order, IProgressReporter reporter, CancellationToken cancellation = default) =>
-        StartSequence.Run(
+        SplitConfig config, StartOrder order, IProgressReporter reporter, CancellationToken cancellation = default)
+    {
+        var recorder = new RecordingReporter(reporter);
+        StartResult result = StartSequence.Run(
             order,
             new StartStages(
-                () => Prepare(config, reporter),
-                () => BuildCache(config, reporter),
-                () => InspectAll(config, reporter),
-                (runs, onlyThese) => Split(runs, reporter, cancellation, onlyThese)),
-            reporter, cancellation);
+                () => Prepare(config, recorder),
+                () => BuildCache(config, recorder),
+                () => InspectAll(config, recorder),
+                (runs, onlyThese) => Split(runs, recorder, cancellation, onlyThese)),
+            recorder, cancellation);
+
+        return result.Outcomes.Count == 0 || !config.SaveReport
+            ? result
+            : result with { ReportPath = SplitReport.TrySave(config, result.Runs, result.Outcomes, recorder) };
+    }
 
     public List<SplitOutcome> Split(
         IReadOnlyList<PassRun> runs,

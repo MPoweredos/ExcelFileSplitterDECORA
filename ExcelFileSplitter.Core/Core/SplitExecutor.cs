@@ -10,6 +10,12 @@ public interface IVerificationResult
 {
     bool Ok { get; }
 
+    /// <summary>Wiersze odbiorcy w gotowym pliku; null = nie wiadomo.</summary>
+    long? RowCount => null;
+
+    /// <summary>Wynik kontroli kompletności; null = nie była włączona.</summary>
+    Completeness? Completeness => null;
+
     string Summary();
 }
 
@@ -24,6 +30,8 @@ public sealed record SplitEvidence(
     public List<string> StalePivotTables { get; init; } = [];
 
     public required PivotRefresh PivotRefresh { get; init; }
+
+    public Completeness? Completeness { get; init; }
 }
 
 public interface ISplitStrategy : IDisposable
@@ -56,6 +64,9 @@ public sealed record SplitOutcome(
     Recipient Recipient, string Path, TimeSpan Duration, IVerificationResult? Verification, string? Error)
 {
     public bool Ok => Error is null && (Verification is null || Verification.Ok);
+
+    /// <summary>Plik jest dobry, ale może w nim czegoś brakować.</summary>
+    public IReadOnlyList<string> Doubts => Verification?.Completeness?.Doubts ?? [];
 
     public string FileName => Path.Length == 0
         ? $"(plik odbiorcy {Recipient.Name} został skasowany)"
@@ -252,6 +263,11 @@ public static class SplitExecutor
                 var verifyTimer = Stopwatch.StartNew();
                 verification = strategy.Verify(outputPath, recipient, evidence, reporter);
                 reporter.Detail($"weryfikacja {verifyTimer.Elapsed:mm\\:ss} - {verification.Summary()}");
+                if (verification.Completeness is { } completeness)
+                {
+                    if (completeness.Doubts.Count > 0) reporter.Warning($"{recipient.Name}: {completeness.Describe()}");
+                    else reporter.Detail($"kompletność: {completeness.Describe()}");
+                }
             }
         }
         catch (Exception ex)

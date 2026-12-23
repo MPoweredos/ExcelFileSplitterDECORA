@@ -114,6 +114,9 @@ public sealed record StartResult(
 
     /// <summary>Ile plików miało powstać.</summary>
     public int Planned { get; init; }
+
+    /// <summary>Raport z podziału, jeśli był włączony i dało się go zapisać.</summary>
+    public string? ReportPath { get; init; }
 }
 
 /// <summary>Kroki, które robi Excel. Osobno od kolejności, żeby kolejność dało się sprawdzić bez Excela.</summary>

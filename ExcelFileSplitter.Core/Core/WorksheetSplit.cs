@@ -276,7 +276,8 @@ public sealed class WorksheetSplit : ISplitStrategy
         long KeptRowCount,
         bool DataSheetInFile,
         HashSet<string>? LegalInOtherColumns,
-        Dictionary<string, HashSet<string>> ValuesByColumn);
+        Dictionary<string, HashSet<string>> ValuesByColumn,
+        Completeness? Completeness);
 
     private DataEvidence CollectDataEvidence(
         Excel.Workbook workbook, Recipient recipient, NarrowedData narrowed, IProgressReporter reporter)
@@ -304,7 +305,23 @@ public sealed class WorksheetSplit : ISplitStrategy
 
         reporter.Detail($"odczyt danych odbiorcy {stopwatch.Elapsed:mm\\:ss}");
         return new DataEvidence(
-            keysInData, narrowed.KeptKeys.Count, dataSheetStays, legalInOtherColumns, valuesByColumn);
+            keysInData, narrowed.KeptKeys.Count, dataSheetStays, legalInOtherColumns, valuesByColumn,
+            _config.CheckCompleteness ? CountRowsAgain(workbook, narrowed) : null);
+    }
+
+    /// <summary>Czyta kolumny podziału jeszcze raz, już po skasowaniu cudzych wierszy.</summary>
+    private Completeness CountRowsAgain(Excel.Workbook workbook, NarrowedData narrowed)
+    {
+        if (narrowed.KeptKeys.Count == 0) return new Completeness();
+
+        try
+        {
+            return Completeness.OfSheet(narrowed.KeptKeys, ReadRowKeys(workbook, FindData(workbook)));
+        }
+        catch (Exception exception) when ((Com.SaysNo(exception) && !Com.SessionIsDead(exception)) || exception is InvalidOperationException)
+        {
+            return new Completeness { NotChecked = [$"dane w arkuszu ({exception.Message.Trim()})"] };
+        }
     }
 
     private static SplitEvidence CheckFinalState(
@@ -317,6 +334,7 @@ public sealed class WorksheetSplit : ISplitStrategy
             WorksheetTable.FindFormulasWithRefError(workbook))
         {
             StalePivotTables = CachedData.FindStalePivotTables(workbook, pivots),
+            Completeness = data.Completeness,
             PivotRefresh = pivots,
         };
 

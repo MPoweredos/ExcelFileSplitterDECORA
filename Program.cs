@@ -238,7 +238,7 @@ static int RunSplit(SplitConfig config)
 {
     config.Validate();
     using var session = new ExcelSession();
-    var reporter = new ConsoleProgressReporter("split");
+    var reporter = new RecordingReporter(new ConsoleProgressReporter("split"));
     session.ReportStartupProblems(reporter);
 
     List<PassRun> runs = SplitRun.PlanAll(
@@ -286,6 +286,7 @@ static int RunSplit(SplitConfig config)
     var stopwatch = Stopwatch.StartNew();
     var outcomes = SplitRun.Execute(session, runs, reporter);
     stopwatch.Stop();
+    if (config.SaveReport && outcomes.Count > 0) SplitReport.TrySave(config, runs, outcomes, reporter);
 
     var rejected = outcomes.Where(outcome => !outcome.Ok).ToList();
 

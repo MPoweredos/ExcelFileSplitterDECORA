@@ -100,6 +100,18 @@ public sealed partial class SplitConfig
         //   Ustaw 0, gdy zapytania w raporcie liczą ścieżkę do źródeł z położenia pliku
         //   (formuła CELL("filename")), a podział nie czyta z cache.
         //
+        // KONTROLA KOMPLETNOŚCI - "CheckCompleteness" (domyślnie false):
+        //
+        //   Zawsze sprawdzamy, czy w pliku nie ma cudzych danych. To ustawienie sprawdza też, czy
+        //   nie brakuje własnych: porównuje liczbę wierszy w pliku z danymi, z których powstał.
+        //   Gdy tabela podziału się nie zgadza, plik dostaje _NIE_WYSYŁAĆ. W trybie PowerPivot
+        //   działa przy podziale z cache. Wymaga weryfikacji ("Verify": true).
+        //
+        // RAPORT Z PODZIAŁU - "SaveReport" (domyślnie false):
+        //
+        //   Po podziale zapisuje w OutputFolder, w podfolderze "Raporty_NIE_WYSYŁAĆ", stronę HTML:
+        //   kto co dostał, ile wierszy, wynik kontroli, zmiany od poprzedniego podziału i cały log.
+        //
         // SEKCJE TRYBÓW: "Worksheet" i "PowerPivot". Nazywają się tak samo jak wartości
         // "Mode", więc obowiązuje Cię ta, której nazwa zgadza się z Twoim Mode - drugą
         // możesz pominąć w całości, nic z niej nie jest czytane.

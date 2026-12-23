@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,6 +30,8 @@ public partial class Step5Run : UserControl, IWizardStep
     /// <summary>Co użytkownik wybrał w sprawie świeżych danych; null = jeszcze nic, więc podpowiada program.</summary>
     private bool? _freshDataChosen;
 
+    private string? _reportPath;
+
     private int _planned;
 
     private List<PlanRow> _plan = [];
@@ -56,6 +59,8 @@ public partial class Step5Run : UserControl, IWizardStep
 
         SplitConfig config = _host.State.Config;
         ShowExcelOptions(config);
+        PoleKompletnosc.IsChecked = config.CheckCompleteness;
+        PoleRaport.IsChecked = config.SaveReport;
 
         var blockers = new List<string>();
 
@@ -347,7 +352,8 @@ public partial class Step5Run : UserControl, IWizardStep
 
         PrzyciskStart.IsEnabled = false;
         PrzyciskPrzerwij.IsEnabled = true;
-        UstawieniaExceli.IsEnabled = PanelEtapow.IsEnabled = false;
+        UstawieniaExceli.IsEnabled = PanelEtapow.IsEnabled = Dodatki.IsEnabled = false;
+        PrzyciskRaport.Visibility = Visibility.Collapsed;
         Wynik.Text = "";
         _host.LogLines.Clear();
         _host.BackUpSettings();
@@ -378,7 +384,7 @@ public partial class Step5Run : UserControl, IWizardStep
         finally
         {
             PrzyciskPrzerwij.IsEnabled = false;
-            UstawieniaExceli.IsEnabled = PanelEtapow.IsEnabled = true;
+            UstawieniaExceli.IsEnabled = PanelEtapow.IsEnabled = Dodatki.IsEnabled = true;
             ShowSelectionCount();
         }
     }
@@ -403,6 +409,8 @@ public partial class Step5Run : UserControl, IWizardStep
         if (!result.Stopped)
         {
             ShowOutcomes(result.Outcomes, result.Planned);
+            _reportPath = result.ReportPath;
+            PrzyciskRaport.Visibility = _reportPath is null ? Visibility.Collapsed : Visibility.Visible;
             return;
         }
 
@@ -436,10 +444,12 @@ public partial class Step5Run : UserControl, IWizardStep
             return;
         }
 
-        Wynik.Text = outcomes.Count < planned
+        int doubtful = outcomes.Count(outcome => outcome.Doubts.Count > 0);
+        Wynik.Text = (outcomes.Count < planned
             ? $"Przerwano. Gotowych i sprawdzonych plików: {outcomes.Count} z {planned}."
-            : $"Gotowe: {outcomes.Count} plik(ów), każdy sprawdzony.";
-        Wynik.Foreground = Brushes.DarkGreen;
+            : $"Gotowe: {outcomes.Count} plik(ów), każdy sprawdzony.") +
+            (doubtful > 0 ? $" W {doubtful} może brakować wierszy - szczegóły są w logu." : "");
+        Wynik.Foreground = doubtful > 0 ? AdvisoryBrush : Brushes.DarkGreen;
     }
 
     private void Przerwij_Click(object sender, RoutedEventArgs e)
@@ -471,6 +481,28 @@ public partial class Step5Run : UserControl, IWizardStep
         {
             if (PolePlikowNaraz.SelectedItem is int atOnce) config.PowerPivot.ParallelFiles = atOnce;
             if (PolePlikowNaExcel.SelectedItem is int perExcel) config.PowerPivot.FilesPerExcel = perExcel;
+        }
+    }
+
+    private void Dodatki_Click(object sender, RoutedEventArgs e)
+    {
+        foreach (SplitConfig config in _runs.Select(run => run.Config).Prepend(_host.State.Config))
+        {
+            config.CheckCompleteness = PoleKompletnosc.IsChecked == true;
+            config.SaveReport = PoleRaport.IsChecked == true;
+        }
+    }
+
+    private void Raport_Click(object sender, RoutedEventArgs e)
+    {
+        if (_reportPath is null) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(_reportPath) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is Win32Exception or IOException)
+        {
+            _host.Log(new ProgressLine(ProgressKind.Warning, $"nie udało się otworzyć raportu {_reportPath}: {ex.Message.Trim()}"));
         }
     }
 
