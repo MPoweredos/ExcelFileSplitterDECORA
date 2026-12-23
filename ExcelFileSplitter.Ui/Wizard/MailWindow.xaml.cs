@@ -4,6 +4,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using ExcelFileSplitter.Core;
 using ExcelFileSplitter.Interop;
@@ -65,7 +67,7 @@ public partial class MailWindow : Window
     private MailOptions Collect()
     {
         // Adres wpisany w polu, z którego nikt jeszcze nie wyszedł, też ma się liczyć.
-        Lista.Focus();
+        (Keyboard.FocusedElement as TextBox)?.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
 
         MailOptions options = _host.State.Config.Mail;
         options.Subject = PoleTemat.Text.Trim();

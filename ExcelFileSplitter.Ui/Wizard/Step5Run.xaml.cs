@@ -211,6 +211,10 @@ public partial class Step5Run : UserControl, IWizardStep
 
         KolumnaPodzialu.Width = _runs.Count > 1 ? 130 : 0;
 
+        // Kto wybrał część plików, nie dostanie nagle wszystkich tylko dlatego, że plan ułożył się od nowa.
+        bool allChosen = _plan.All(row => row.Selected);
+        HashSet<string> chosenBefore = _plan.Where(row => row.Selected).Select(row => row.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         _plan = _runs
             .SelectMany(run => run.Plan.Files.Select(file =>
             {
@@ -221,7 +225,10 @@ public partial class Step5Run : UserControl, IWizardStep
                     DescribeOnDisk(path),
                     run.Label,
                     file.IsGroup ? string.Join(", ", file.KeyLabels) : file.Name,
-                    file.SheetsToKeep.Count == 0 ? "(brak)" : string.Join(", ", file.SheetsToKeep));
+                    file.SheetsToKeep.Count == 0 ? "(brak)" : string.Join(", ", file.SheetsToKeep))
+                {
+                    Selected = allChosen || chosenBefore.Contains(path),
+                };
             }))
             .ToList();
 
@@ -288,6 +295,7 @@ public partial class Step5Run : UserControl, IWizardStep
     {
         bool skipped = _host.State.SkipReadinessCheck;
         List<string> notes = SplitRun.LeftOut(_runs);
+        if (!_inspected) notes.AddRange(SplitRun.Problems(_runs));
 
         ListaProblemow.ItemsSource = blockers.Select(text => new ProblemRow(text, Blocking))
             .Concat(findings.Select(text => new ProblemRow(text, skipped ? Advisory : Blocking)))
@@ -408,6 +416,7 @@ public partial class Step5Run : UserControl, IWizardStep
         else
         {
             _runs = result.Runs;
+            if (!result.Stopped) _plan = [];
             ShowInspected();
         }
 

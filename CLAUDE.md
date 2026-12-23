@@ -16,10 +16,15 @@ PowerPivot”: https://claude.ai/artifact/8Gx23B9bQN9WzNuQrT58Nm
   `CacheValues` (lista odbiorców z cache), `FileRule` i `KeyGrouping` (reguła plików: osobne, zbiorcze według
   kolumny, ze wszystkim), `CacheSlicer` (wycinki cache na odbiorcę), `SplitVerifier`
   (kontrola gotowego pliku), `WorkerExcels` i `ExcelReuse` (Excel każdego wątku i zasady używania go do
-  kilku plików).
+  kilku plików), `StartSequence` (przycisk Start: przygotowanie, cache i podział za jednym razem),
+  `LocalWork` (kopie dużych plików sieciowych na dysku lokalnym), `SettingsBackup` (kopie ustawień przy każdym
+  podziale), `Completeness` i `SplitReport` (opcjonalna kontrola kompletności i raport z podziału), `Mail` i `EmlFile`
+  (szkice maili).
 - `ExcelFileSplitter.Core/Interop` – opakowania COM: `ExcelSession`, `Com.Or`/`Com.Try`,
-  `CollapsedPivots`, `ConnectionOnlyQueries`, `WorksheetTable`.
+  `CollapsedPivots`, `ConnectionOnlyQueries`, `WorksheetTable`, `OutlookDrafts`.
 - `ExcelFileSplitter.Ui` – kreator WPF (`Wizard/`), uruchamiany jako `PodzialPlikow.exe`.
+- `%LOCALAPPDATA%\ExcelFileSplitter` – `ustawienia` (kopie ustawień, 10 na raport) i `robocze` (kopie plików
+  sieciowych, kasowane po użyciu, a pozostałe po awarii przy następnym starcie).
 - `ExcelFileSplitter.Tests` – xUnit; testują wszystko, co nie wymaga Excela.
 - `config*.szablon.json` – przykładowe konfiguracje; opis pól w `SplitConfig.Io.cs` (TemplateHelp).
 
@@ -57,6 +62,15 @@ wysyłając log przebiegu.
 - Jeden Excel robi kilka plików tylko wtedy, gdy weryfikacja jest włączona i widzi każdą filtrowaną tabelę.
   Excel, w którym coś się nie udało, nigdy nie zostaje na następny plik, a nieudany plik powstaje od zera na
   nowym Excelu.
+- Start zatrzymuje się przed podziałem, gdy świeże dane przyniosły coś, o czym użytkownik nie wie: wartość spoza
+  plików, tabelę bez filtra, inny zapis tej samej wartości (`StartNeeds`, `StartKnown`). Cache, który nie został
+  dokończony, ma w folderze znacznik i nie nadaje się do podziału.
+- Kopie robocze plików sieciowych mają dane wszystkich odbiorców, więc zawsze je kasujemy. Do folderu wynikowego
+  trafia z dysku lokalnego tylko plik sprawdzony albo odrzucony z `_NIE_WYSYŁAĆ`.
+- Maile powstają tylko dla plików, które w tym przebiegu przeszły weryfikację i nie zmieniły się od tamtej pory. Program
+  tworzy szkice i nigdy ich nie wysyła. Adresu nie zgaduje: nazwa odbiorcy musi się zgadzać.
+- Kontrola kompletności tylko ostrzega (`Doubts`), nie odrzuca pliku. Raport z podziału wymienia wszystkich odbiorców,
+  dlatego ma własny folder `Raporty_NIE_WYSYŁAĆ`.
 
 ## Konwencje
 

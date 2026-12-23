@@ -16,8 +16,7 @@ public static class OutlookDrafts
         "Nowy Outlook nie pozwala innym programom zakładać maili - użyj wtedy przycisku „Zapisz jako pliki .eml”.";
 
     /// <summary>Zwraca odbiorców, dla których szkic powstał.</summary>
-    public static List<string> Create(
-        IReadOnlyList<MailDraft> drafts, IProgressReporter reporter, CancellationToken cancellation = default)
+    public static List<string> Create(IReadOnlyList<MailDraft> drafts, IProgressReporter reporter)
     {
         dynamic outlook = Start();
         var created = new List<string>();
@@ -25,12 +24,6 @@ public static class OutlookDrafts
         {
             foreach (MailDraft draft in drafts)
             {
-                if (cancellation.IsCancellationRequested)
-                {
-                    reporter.Warning($"przerwano na żądanie użytkownika - szkiców: {created.Count} z {drafts.Count}");
-                    break;
-                }
-
                 try
                 {
                     CreateOne(outlook, draft);

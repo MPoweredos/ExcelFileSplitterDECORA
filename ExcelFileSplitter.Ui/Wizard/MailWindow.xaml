@@ -39,6 +39,8 @@
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <TextBlock Foreground="#666666" TextWrapping="Wrap" Margin="0,0,0,10"
+                       Text="Treść i adresy zostają w ustawieniach tego raportu. Żeby były też w Twoim pliku ustawień, kliknij po zamknięciu okna „Zapisz ustawienia”." />
             <TextBlock x:Name="Wynik" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,10" />
             <DockPanel x:Name="Przyciski" LastChildFill="False">
                 <Button DockPanel.Dock="Left" Content="Wklej adresy z Excela" Click="Wklej_Click" Margin="0"
@@ -51,7 +53,7 @@
             </DockPanel>
         </StackPanel>
 
-        <DataGrid x:Name="Lista" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+        <DataGrid x:Name="Lista" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
                   CanUserReorderColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
                   HorizontalGridLinesBrush="#DDDDDD" SelectionMode="Single" RowBackground="White" BorderBrush="#CCCCCC">
             <DataGrid.Columns>
