@@ -42,6 +42,9 @@ public sealed partial class SplitConfig : IKeySelection
 
     public HardeningOptions Hardening { get; set; } = new();
 
+    /// <summary>Treść i adresy maili ze szkicami dla odbiorców.</summary>
+    public MailOptions Mail { get; set; } = new();
+
     public bool Verify { get; set; } = true;
 
     /// <summary>Czy porównywać liczbę wierszy w gotowym pliku z tym, ile odbiorca powinien dostać.</summary>

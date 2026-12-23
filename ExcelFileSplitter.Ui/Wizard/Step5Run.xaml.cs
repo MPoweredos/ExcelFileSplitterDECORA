@@ -32,6 +32,11 @@ public partial class Step5Run : UserControl, IWizardStep
 
     private string? _reportPath;
 
+    /// <summary>Pliki z ostatniego podziału, które wolno wysłać.</summary>
+    private List<MailFile> _mailFiles = [];
+
+    private HashSet<string> _alreadyDrafted = [];
+
     private int _planned;
 
     private List<PlanRow> _plan = [];
@@ -353,7 +358,7 @@ public partial class Step5Run : UserControl, IWizardStep
         PrzyciskStart.IsEnabled = false;
         PrzyciskPrzerwij.IsEnabled = true;
         UstawieniaExceli.IsEnabled = PanelEtapow.IsEnabled = Dodatki.IsEnabled = false;
-        PrzyciskRaport.Visibility = Visibility.Collapsed;
+        PrzyciskRaport.Visibility = PrzyciskMaile.Visibility = Visibility.Collapsed;
         Wynik.Text = "";
         _host.LogLines.Clear();
         _host.BackUpSettings();
@@ -409,6 +414,9 @@ public partial class Step5Run : UserControl, IWizardStep
         if (!result.Stopped)
         {
             ShowOutcomes(result.Outcomes, result.Planned);
+            _mailFiles = await Task.Run(() => MailFile.From(result.Outcomes));
+            _alreadyDrafted = [];
+            PrzyciskMaile.Visibility = _mailFiles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             _reportPath = result.ReportPath;
             PrzyciskRaport.Visibility = _reportPath is null ? Visibility.Collapsed : Visibility.Visible;
             return;
@@ -491,6 +499,12 @@ public partial class Step5Run : UserControl, IWizardStep
             config.CheckCompleteness = PoleKompletnosc.IsChecked == true;
             config.SaveReport = PoleRaport.IsChecked == true;
         }
+    }
+
+    private void Maile_Click(object sender, RoutedEventArgs e)
+    {
+        if (_mailFiles.Count == 0) return;
+        new MailWindow(_host, _mailFiles, _alreadyDrafted) { Owner = Window.GetWindow(this) }.ShowDialog();
     }
 
     private void Raport_Click(object sender, RoutedEventArgs e)

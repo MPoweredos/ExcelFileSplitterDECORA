@@ -31,6 +31,8 @@ public sealed partial class SplitConfig
         Worksheet ??= new WorksheetOptions();
         PowerPivot ??= new PowerPivotOptions();
         Hardening ??= new HardeningOptions();
+        Mail ??= new MailOptions();
+        Mail.Addresses ??= [];
     }
 
     public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
@@ -111,6 +113,12 @@ public sealed partial class SplitConfig
         //
         //   Po podziale zapisuje w OutputFolder, w podfolderze "Raporty_NIE_WYSYŁAĆ", stronę HTML:
         //   kto co dostał, ile wierszy, wynik kontroli, zmiany od poprzedniego podziału i cały log.
+        //
+        // MAILE - "Mail": Subject, Body, Cc i Addresses ("nazwa odbiorcy": "adres"):
+        //
+        //   Po podziale okno "Przygotuj maile" zakłada szkic dla każdego pliku, który przeszedł
+        //   kontrolę. Program niczego nie wysyła. W temacie i treści można użyć: {value} (nazwa
+        //   odbiorcy), {raport} (nazwa raportu), {plik}, {data}. Kilka adresów oddziela średnik.
         //
         // SEKCJE TRYBÓW: "Worksheet" i "PowerPivot". Nazywają się tak samo jak wartości
         // "Mode", więc obowiązuje Cię ta, której nazwa zgadza się z Twoim Mode - drugą

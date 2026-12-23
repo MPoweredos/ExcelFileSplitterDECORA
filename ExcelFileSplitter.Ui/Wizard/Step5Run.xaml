@@ -120,6 +120,7 @@
 
             <TextBlock x:Name="Wynik" Grid.Row="2" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" />
             <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="PrzyciskMaile" Content="Przygotuj maile..." Click="Maile_Click" Visibility="Collapsed" />
                 <Button x:Name="PrzyciskRaport" Content="Otwórz raport" Click="Raport_Click" Visibility="Collapsed" />
                 <Button x:Name="PrzyciskPrzerwij" Content="Przerwij" Click="Przerwij_Click" IsEnabled="False" />
                 <Button x:Name="PrzyciskStart" Content="Start" Click="Start_Click" MinWidth="150" />
