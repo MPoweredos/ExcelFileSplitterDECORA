@@ -26,7 +26,28 @@ public class ExcelReuseTests
 
         Assert.Null(reuse.WhyReplace(1, 2 * Gigabyte, Plenty));
         Assert.Contains("nadal zajmował", reuse.WhyReplace(1, 2 * Gigabyte + 1, Plenty));
-        Assert.Contains("kończy się pamięć", reuse.WhyReplace(1, Gigabyte, new MachineMemory(16 * Gigabyte, true)));
+    }
+
+    [Fact]
+    public void Przy_konczacej_sie_pamieci_komputera_wymieniany_jest_tylko_Excel_ktorego_zamkniecie_cos_zwolni()
+    {
+        var reuse = new ExcelReuse(filesPerExcel: 10, memoryLimitBytes: 2 * Gigabyte + 7 * Gigabyte / 10);
+        var full = new MachineMemory(14 * Gigabyte, RunningLow: true, UsedBytes: 13 * Gigabyte);
+
+        Assert.Null(reuse.WhyReplace(1, Gigabyte * 3 / 10, full));
+        Assert.Contains("kończy się pamięć (zajęte 13", reuse.WhyReplace(1, Gigabyte, full));
+        Assert.Null(reuse.WhyReplace(1, Gigabyte, Plenty));
+    }
+
+    [Fact]
+    public void O_konczacej_sie_pamieci_program_mowi_raz_na_przebieg()
+    {
+        var reuse = new ExcelReuse(filesPerExcel: 1, memoryLimitBytes: 2 * Gigabyte);
+        var full = new MachineMemory(14 * Gigabyte, RunningLow: true, UsedBytes: 13 * Gigabyte);
+
+        Assert.Null(reuse.LowMemoryWarning(Plenty));
+        Assert.Contains("zajęte 13", reuse.LowMemoryWarning(full));
+        Assert.Null(reuse.LowMemoryWarning(full));
     }
 
     [Fact]

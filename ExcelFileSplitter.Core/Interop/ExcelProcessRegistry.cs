@@ -120,7 +120,7 @@ public static class ExcelProcessRegistry
 
     private static RunningProcess? Current() => Lookup(Environment.ProcessId);
 
-    private static RunningProcess? Lookup(int processId)
+    internal static RunningProcess? Lookup(int processId)
     {
         try
         {

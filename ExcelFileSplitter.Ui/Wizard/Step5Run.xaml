@@ -28,6 +28,15 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
+
+            <Border x:Name="PanelEtapow" Background="#F4F6F8" BorderBrush="#DDDDDD" BorderThickness="1"
+                    Padding="12,10" Margin="0,8,0,0" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="OpisPrzygotowania" TextWrapping="Wrap" Margin="0,0,0,6" />
+                    <CheckBox x:Name="PoleSwiezeDane" Click="SwiezeDane_Click" />
+                    <TextBlock x:Name="OpisSwiezychDanych" Foreground="#555555" TextWrapping="Wrap" Margin="24,2,0,0" />
+                </StackPanel>
+            </Border>
         </StackPanel>
 
         <Grid Grid.Row="2">
@@ -84,6 +93,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <StackPanel x:Name="UstawieniaExceli" Grid.Row="0" Grid.ColumnSpan="2" Orientation="Horizontal"
@@ -98,10 +108,22 @@
                           ToolTip="Ile plików po kolei robi jeden Excel, zanim zastąpi go nowy. Więcej oszczędza czas na uruchamianie Excela; po błędzie albo gdy zajmie za dużo pamięci, Excel jest wymieniany wcześniej. 1 = każdy plik ma własnego Excela." />
             </StackPanel>
 
-            <TextBlock x:Name="Wynik" Grid.Row="1" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" />
-            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+            <StackPanel x:Name="Dodatki" Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal"
+                        HorizontalAlignment="Right" Margin="0,0,0,8">
+                <CheckBox x:Name="PoleKompletnosc" Click="Dodatki_Click" VerticalAlignment="Center"
+                          Content="Sprawdź też, czy w plikach nie brakuje wierszy"
+                          ToolTip="Porównuje liczbę wierszy w każdym pliku z danymi, z których powstał. Gdy nie zgadza się tabela podziału, plik dostaje w nazwie _NIE_WYSYŁAĆ, a przy pozostałych tabelach program tylko ostrzega. Prawie nie wydłuża podziału. W raporcie z modelem danych działa przy podziale z cache." />
+                <CheckBox x:Name="PoleRaport" Click="Dodatki_Click" VerticalAlignment="Center" Margin="20,0,0,0"
+                          Content="Zapisz raport z podziału"
+                          ToolTip="Strona z podsumowaniem: kto co dostał, ile wierszy, wynik kontroli, zmiany od poprzedniego podziału i cały log. Trafia do podfolderu Raporty_NIE_WYSYŁAĆ w folderze wynikowym." />
+            </StackPanel>
+
+            <TextBlock x:Name="Wynik" Grid.Row="2" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold" />
+            <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="PrzyciskMaile" Content="Przygotuj maile..." Click="Maile_Click" Visibility="Collapsed" />
+                <Button x:Name="PrzyciskRaport" Content="Otwórz raport" Click="Raport_Click" Visibility="Collapsed" />
                 <Button x:Name="PrzyciskPrzerwij" Content="Przerwij" Click="Przerwij_Click" IsEnabled="False" />
-                <Button x:Name="PrzyciskStart" Content="Rozpocznij podział" Click="Start_Click" MinWidth="150" />
+                <Button x:Name="PrzyciskStart" Content="Start" Click="Start_Click" MinWidth="150" />
             </StackPanel>
         </Grid>
     </Grid>

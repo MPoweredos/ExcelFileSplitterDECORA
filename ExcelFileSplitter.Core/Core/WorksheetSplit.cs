@@ -11,6 +11,7 @@ public sealed class WorksheetSplit : ISplitStrategy
     private readonly IReadOnlyList<SplitKey> _allSplitKeys;
 
     private string? _groupedCopyPath;
+    private string? _basePath;
 
     public WorksheetSplit(ExcelSession session, SplitConfig config, IReadOnlyList<SplitKey> allSplitKeys)
     {
@@ -24,8 +25,13 @@ public sealed class WorksheetSplit : ISplitStrategy
         WorksheetVerifier.VerifyRecipientFile(
             outputPath, _config, recipient, _allSplitKeys, evidence, reporter);
 
+    /// <summary>Plik źródłowy albo jego kopia lokalna. Ustalany raz na cały przebieg.</summary>
+    private string BasePath => _basePath ??= _config.WorkbookToProcess();
+
     public void PrepareOnce(IProgressReporter reporter)
     {
+        _basePath = _config.WorkbookToRead(reporter);
+
         string? why = WhyGroupingImpossible();
         if (why is not null)
         {
@@ -34,7 +40,7 @@ public sealed class WorksheetSplit : ISplitStrategy
         }
 
         var stopwatch = Stopwatch.StartNew();
-        string source = _config.WorkbookToProcess();
+        string source = BasePath;
         string path = Path.Combine(
             Path.GetTempPath(), $"efs-pogrupowane-{Guid.NewGuid():N}{Path.GetExtension(source)}");
 
@@ -163,7 +169,7 @@ public sealed class WorksheetSplit : ISplitStrategy
 
     public SplitEvidence? CreateRecipientWorkbook(Recipient recipient, string outputPath, IProgressReporter reporter)
     {
-        File.Copy(_groupedCopyPath ?? _config.WorkbookToProcess(), outputPath, overwrite: true);
+        File.Copy(_groupedCopyPath ?? BasePath, outputPath, overwrite: true);
         File.SetAttributes(outputPath, FileAttributes.Normal);
 
         Excel.Workbook? workbook = null;
@@ -270,7 +276,8 @@ public sealed class WorksheetSplit : ISplitStrategy
         long KeptRowCount,
         bool DataSheetInFile,
         HashSet<string>? LegalInOtherColumns,
-        Dictionary<string, HashSet<string>> ValuesByColumn);
+        Dictionary<string, HashSet<string>> ValuesByColumn,
+        Completeness? Completeness);
 
     private DataEvidence CollectDataEvidence(
         Excel.Workbook workbook, Recipient recipient, NarrowedData narrowed, IProgressReporter reporter)
@@ -298,7 +305,23 @@ public sealed class WorksheetSplit : ISplitStrategy
 
         reporter.Detail($"odczyt danych odbiorcy {stopwatch.Elapsed:mm\\:ss}");
         return new DataEvidence(
-            keysInData, narrowed.KeptKeys.Count, dataSheetStays, legalInOtherColumns, valuesByColumn);
+            keysInData, narrowed.KeptKeys.Count, dataSheetStays, legalInOtherColumns, valuesByColumn,
+            _config.CheckCompleteness ? CountRowsAgain(workbook, narrowed) : null);
+    }
+
+    /// <summary>Czyta kolumny podziału jeszcze raz, już po skasowaniu cudzych wierszy.</summary>
+    private Completeness CountRowsAgain(Excel.Workbook workbook, NarrowedData narrowed)
+    {
+        if (narrowed.KeptKeys.Count == 0) return new Completeness();
+
+        try
+        {
+            return Completeness.OfSheet(narrowed.KeptKeys, ReadRowKeys(workbook, FindData(workbook)));
+        }
+        catch (Exception exception) when ((Com.SaysNo(exception) && !Com.SessionIsDead(exception)) || exception is InvalidOperationException)
+        {
+            return new Completeness { NotChecked = [$"dane w arkuszu ({exception.Message.Trim()})"] };
+        }
     }
 
     private static SplitEvidence CheckFinalState(
@@ -311,6 +334,7 @@ public sealed class WorksheetSplit : ISplitStrategy
             WorksheetTable.FindFormulasWithRefError(workbook))
         {
             StalePivotTables = CachedData.FindStalePivotTables(workbook, pivots),
+            Completeness = data.Completeness,
             PivotRefresh = pivots,
         };
 

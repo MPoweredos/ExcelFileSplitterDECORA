@@ -18,15 +18,27 @@ public sealed record CacheResult(IReadOnlyList<TableSchema> DumpedTables, bool S
 
 public static class ModelCacheBuilder
 {
+    private const string CheckCopyPrefix = "_kontrola_odswiezenia_";
+
+    private const string UnfinishedMark = "_cache_niegotowy.txt";
+
+    /// <summary>
+    /// Czy w folderze jest cache, którego zapis się nie skończył albo który nie przeszedł kontroli. Znacznik leży na dysku,
+    /// żeby po ponownym uruchomieniu programu nikt nie podzielił raportu na takich danych.
+    /// </summary>
+    public static bool IsUnfinished(string cacheFolder) => File.Exists(Path.Combine(cacheFolder, UnfinishedMark));
+
     public static CacheResult BuildCache(ExcelSession session, SplitConfig config, IProgressReporter reporter)
     {
         string cacheFolder = Path.GetFullPath(config.PowerPivot.CacheFolder);
         Directory.CreateDirectory(cacheFolder);
         EnsureCachedQueriesHaveTables(config);
+        foreach (string left in Directory.EnumerateFiles(cacheFolder, CheckCopyPrefix + "*")) DeleteCheckCopy(left, reporter);
 
         Excel.Workbook? workbook = null;
         try
         {
+            // Zawsze oryginalne miejsce, nawet w sieci: zapytania mogą liczyć ścieżkę do źródeł z położenia tego pliku.
             reporter.Step($"Otwieram {config.WorkbookToProcess()}");
             workbook = session.OpenWorkbook(config.WorkbookToProcess());
 
@@ -37,11 +49,18 @@ public static class ModelCacheBuilder
             List<string> skipped = Com.Or(() => ConnectionOnlyQueries.ExcludeFromRefreshAll(workbook), []);
             if (skipped.Count > 0) reporter.Detail(ConnectionOnlyQueries.Describe(skipped));
 
+            var whole = Stopwatch.StartNew();
+            RemoveUnusedPivotTables(workbook, reporter);
+
             var stopwatch = Stopwatch.StartNew();
             reporter.Step("Odświeżam z plików źródłowych (to ta wolna część)...");
-            session.RefreshAllAndWait(workbook, config.PowerPivot.RefreshPivotCaches, reporter);
-            reporter.Detail($"odświeżenie ze źródeł: {stopwatch.Elapsed:mm\\:ss}");
+            RefreshTimes refresh = session.RefreshAllAndWait(workbook, config.PowerPivot.RefreshPivotCaches, reporter);
+            TimeSpan fromSources = stopwatch.Elapsed;
+            reporter.Detail($"odświeżenie ze źródeł: {fromSources:mm\\:ss}");
 
+            stopwatch.Restart();
+            string mark = Path.Combine(cacheFolder, UnfinishedMark);
+            File.WriteAllText(mark, "Ten cache nie jest gotowy albo nie przeszedł kontroli. Zbuduj go jeszcze raz przed podziałem.");
             List<ModelTableInfo> originalTables;
             List<TableSchema> dumpedTables;
             using (var model = new ModelQuery(workbook))
@@ -50,16 +69,121 @@ public static class ModelCacheBuilder
                 dumpedTables = DumpTables(model, originalTables, config, cacheFolder, reporter);
             }
 
-            if (!config.PowerPivot.CacheSelfCheck || !hasParamsTable)
-                return new CacheResult(dumpedTables, false, []);
+            TimeSpan dumping = stopwatch.Elapsed;
+            List<string> tables = dumpedTables.Select(schema => schema.TableName).ToList();
 
-            return new CacheResult(dumpedTables, true, RunSelfCheck(session, workbook, config, originalTables, dumpedTables, reporter));
+            stopwatch.Restart();
+            List<string> problems = FindNotRefreshed(workbook, cacheFolder, refresh, tables, "ze źródeł", reporter);
+            TimeSpan confirming = stopwatch.Elapsed;
+
+            bool selfCheck = config.PowerPivot.CacheSelfCheck && hasParamsTable;
+            stopwatch.Restart();
+            if (selfCheck)
+                problems.AddRange(RunSelfCheck(
+                    session, workbook, config, cacheFolder, originalTables, dumpedTables, reporter));
+
+            reporter.Detail($"cache razem {whole.Elapsed:mm\\:ss}: źródła {fromSources:mm\\:ss}, zapis CSV {dumping:mm\\:ss}, " +
+                            $"kontrola odświeżenia {confirming:mm\\:ss}" +
+                            (selfCheck ? $", samokontrola {stopwatch.Elapsed:mm\\:ss}" : ""));
+            if (problems.Count == 0) File.Delete(mark);
+            return new CacheResult(dumpedTables, selfCheck || problems.Count > 0, problems);
         }
         finally
         {
             ExcelSession.CloseWorkbook(workbook, save: false);
         }
     }
+
+    /// <summary>
+    /// Zapytanie, które się nie udało, zostawia w modelu poprzednie dane i Excel o tym nie mówi. Datę odświeżenia
+    /// każdego zapytania Power Query zapisuje dopiero w pliku, więc zapisujemy kopię, czytamy ją i kasujemy.
+    /// </summary>
+    private static List<string> FindNotRefreshed(
+        Excel.Workbook workbook, string cacheFolder, RefreshTimes refresh, IReadOnlyList<string> tables, string from,
+        IProgressReporter reporter)
+    {
+        string copy = Path.Combine(cacheFolder, $"{CheckCopyPrefix}{Guid.NewGuid():N}{Path.GetExtension(workbook.FullName)}");
+        try
+        {
+            workbook.SaveCopyAs(copy);
+            Dictionary<string, QueryFill>? fills = QueryRefreshLog.Read(copy);
+            if (fills is null)
+            {
+                reporter.Warning($"nie da się sprawdzić, czy tabele odświeżyły się {from} - w pliku nie ma zapisu Power Query");
+                return [];
+            }
+
+            if (RefreshTimeline.Describe(refresh, fills, tables) is { } timeline) reporter.Detail(timeline);
+
+            List<string> unknown = tables.Where(table => !fills.ContainsKey(table)).ToList();
+            if (unknown.Count > 0)
+                reporter.Detail($"bez kontroli odświeżenia {from}, bo nie pochodzą z Power Query: {string.Join(", ", unknown)}");
+
+            return DescribeNotRefreshed(fills, tables, refresh.Started.ToUniversalTime(), from);
+        }
+        catch (Exception exception) when (Com.SaysNo(exception) || exception is IOException or UnauthorizedAccessException
+                                              or InvalidDataException or FormatException or System.Xml.XmlException)
+        {
+            reporter.Warning($"nie udało się sprawdzić, czy tabele odświeżyły się {from}: {exception.Message.Trim()}");
+            return [];
+        }
+        finally
+        {
+            DeleteCheckCopy(copy, reporter);
+        }
+    }
+
+    internal static List<string> DescribeNotRefreshed(
+        IReadOnlyDictionary<string, QueryFill> fills, IEnumerable<string> tables, DateTime startedUtc, string from) =>
+        QueryRefreshLog.NotRefreshed(fills, tables.Where(fills.ContainsKey), startedUtc)
+            .Select(fill => $"tabela '{fill.Query}' nie odświeżyła się {from} - " +
+                            (fill.LastFilledUtc is DateTime last
+                                ? $"ma dane z {last.ToLocalTime():yyyy-MM-dd HH\\:mm}"
+                                : "Power Query nie zapisał daty odświeżenia") +
+                            ". Otwórz przygotowany skoroszyt, odśwież to zapytanie i sprawdź, jaki błąd zgłasza Power Query")
+            .ToList();
+
+    private static void DeleteCheckCopy(string copy, IProgressReporter reporter)
+    {
+        try
+        {
+            File.Delete(copy);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            reporter.Warning($"nie udało się skasować pliku kontrolnego {copy} ({exception.Message.Trim()}) - ma dane " +
+                             "wszystkich odbiorców, skasuj go ręcznie");
+        }
+    }
+
+    /// <summary>
+    /// Cache powstaje z tabel modelu, a skoroszyt zamykamy bez zapisu, więc przeliczanie tabel przestawnych przy
+    /// obu odświeżeniach (ze źródeł i w samokontroli) byłoby na darmo.
+    /// </summary>
+    private static void RemoveUnusedPivotTables(Excel.Workbook workbook, IProgressReporter reporter)
+    {
+        if (ReadsSheets(PowerQuery.ReadFormulas(workbook)))
+        {
+            reporter.Detail("tabele przestawne zostają na czas budowania cache, bo zapytania czytają dane z arkuszy tego pliku");
+            return;
+        }
+
+        var stopwatch = Stopwatch.StartNew();
+        (int removed, int left) = CachedData.RemovePivotTables(workbook);
+        if (removed + left > 0)
+            reporter.Detail($"tabele przestawne usunięte na czas budowania cache, żeby ich nie przeliczać: {removed}" +
+                            $"{(left > 0 ? $", nie dało się usunąć: {left}" : "")} ({stopwatch.Elapsed.Text()}) - " +
+                            "tylko w pamięci, pliki zostają bez zmian");
+    }
+
+    /// <summary>
+    /// Czy któreś zapytanie bierze dane z arkuszy tego pliku. Mogłyby zależeć od tabeli przestawnej, więc wtedy
+    /// ich nie ruszamy. Nasze fnParam czyta tylko tabelę z parametrami.
+    /// </summary>
+    internal static bool ReadsSheets(IReadOnlyDictionary<string, string?> formulas) =>
+        formulas.Count == 0
+        || formulas.Any(query => !string.Equals(query.Key, "fnParam", StringComparison.OrdinalIgnoreCase)
+                                 && query.Value?.Contains("Excel.CurrentWorkbook", StringComparison.Ordinal) != false);
 
     private static void EnsureCachedQueriesHaveTables(SplitConfig config)
     {
@@ -114,7 +238,7 @@ public static class ModelCacheBuilder
     }
 
     private static List<string> RunSelfCheck(
-        ExcelSession session, Excel.Workbook workbook, SplitConfig config,
+        ExcelSession session, Excel.Workbook workbook, SplitConfig config, string cacheFolder,
         List<ModelTableInfo> originalTables, List<TableSchema> dumpedTables, IProgressReporter reporter)
     {
         reporter.Step("Samokontrola: buduję model z cache i porównuję z oryginałem...");
@@ -123,10 +247,10 @@ public static class ModelCacheBuilder
 
         WorkbookParams.SetParameter(workbook, config.PowerPivot.ParamsTable, config.PowerPivot.UseCacheParamName, "1");
 
-        var refreshStarted = DateTime.Now;
+        RefreshTimes refresh;
         try
         {
-            session.RefreshAllAndWait(workbook, config.PowerPivot.RefreshPivotCaches, reporter);
+            refresh = session.RefreshAllAndWait(workbook, config.PowerPivot.RefreshPivotCaches, reporter);
         }
         catch (Exception ex)
         {
@@ -134,12 +258,8 @@ public static class ModelCacheBuilder
             return problems;
         }
 
-        var notRefreshed = ModelSchema.FindTablesNotRefreshed(
-            refreshStarted, ModelSchema.ReadRefreshDates(workbook), dumpedTables.Select(schema => schema.TableName));
-        foreach (StaleTable stale in notRefreshed)
-            problems.Add($"tabela '{stale.Name}' nie odświeżyła się z cache - została z datą " +
-                         $"{stale.RefreshedAt:yyyy-MM-dd HH\\:mm\\:ss}, a odświeżenie zaczęło się " +
-                         $"{refreshStarted:yyyy-MM-dd HH\\:mm\\:ss}");
+        problems.AddRange(FindNotRefreshed(
+            workbook, cacheFolder, refresh, dumpedTables.Select(schema => schema.TableName).ToList(), "z cache", reporter));
 
         using var model = new ModelQuery(workbook);
         problems.AddRange(ModelSchema.FindDifferences(originalTables, ModelSchema.ReadTables(workbook, model, countRows: false)));

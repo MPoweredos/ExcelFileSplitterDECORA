@@ -166,6 +166,30 @@ public class PowerPivotSplitExcelReuseTests : IDisposable
     }
 
     [Fact]
+    public void Plik_bez_wszystkich_wierszy_odbiorcy_powstaje_od_nowa_a_potem_jest_odrzucany()
+    {
+        SplitConfig config = Config(filesPerExcel: 3);
+        config.CheckCompleteness = true;
+        config.SplitColumn = "Opiekun";
+        config.PowerPivot.UseCache = true;
+        config.PowerPivot.CacheFolder = _folder;
+        config.PowerPivot.Queries = [new QuerySpec { Name = "dim_Klienci", FilterColumn = "Opiekun", Cache = true }];
+        File.WriteAllText(Path.Combine(_folder, "dim_Klienci.csv"), "Id;Opiekun\r\n1;P1\r\n2;P2\r\n3;P2\r\n");
+        File.WriteAllText(Path.Combine(_folder, "dim_Klienci.types.csv"), "");
+
+        // Udawana weryfikacja zawsze widzi w modelu jeden wiersz, a w cache P2 ma dwa.
+        List<SplitOutcome> outcomes = Run(config, files: 2, model:
+            [new ModelTableInfo("dim_Klienci", [new ModelColumn("Opiekun", 0, false)], 3)]);
+
+        Assert.True(outcomes[0].Ok);
+        Assert.False(outcomes[1].Ok);
+        Assert.EndsWith("_NIE_WYSYŁAĆ.xlsx", outcomes[1].Path);
+        Assert.Contains("a w cache odbiorca ma ich 2", outcomes[1].Verification!.Summary());
+        AssertLogged("kompletność: zgadza się: dim_Klienci 1");
+        AssertLogged("tworzę go jeszcze raz od początku, na nowym Excelu");
+    }
+
+    [Fact]
     public void Excel_robi_ustawiona_liczbe_plikow_i_ustepuje_nowemu()
     {
         List<SplitOutcome> outcomes = Run(Config(filesPerExcel: 3), files: 7);
@@ -190,11 +214,13 @@ public class PowerPivotSplitExcelReuseTests : IDisposable
     }
 
     [Fact]
-    public void Gdy_konczy_sie_pamiec_komputera_Excel_nie_zostaje()
+    public void Gdy_konczy_sie_pamiec_komputera_nie_zostaje_tylko_Excel_ktory_trzyma_jej_duzo()
     {
-        Run(Config(filesPerExcel: 10), files: 3, machine: () => new MachineMemory(14 * Gigabyte, RunningLow: true));
+        Run(Config(filesPerExcel: 10), files: 4, machine: () => new MachineMemory(14 * Gigabyte, RunningLow: true),
+            process: (excel, file) => excel.Memory = file == "P2" ? 2 * Gigabyte : Gigabyte / 3);
 
-        Assert.Equal(["P1", "P2", "P3"], FilesByExcel());
+        Assert.Equal(["P1,P2", "P3,P4"], FilesByExcel());
+        AssertLogged("zamknij programy, których teraz nie potrzebujesz");
     }
 
     [Fact]
@@ -263,7 +289,7 @@ public class PowerPivotSplitExcelReuseTests : IDisposable
         {
             if (file != "P2") return;
             tried++;
-            throw new RefreshNotConfirmedException("nie odświeżyło się", "nie odświeżyło się", fileWasSaved: false);
+            throw new RefreshNotConfirmedException("nie odświeżyło się", "nie odświeżyło się");
         });
 
         Assert.Equal(attempts, tried);

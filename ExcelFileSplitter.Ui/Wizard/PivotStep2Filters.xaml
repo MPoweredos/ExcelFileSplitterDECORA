@@ -1,0 +1,107 @@
+<UserControl x:Class="ExcelFileSplitter.Ui.Wizard.PivotStep2Filters"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Style="{StaticResource NaglowekKroku}" Text="Kolumna podziału i filtry" />
+            <TextBlock Style="{StaticResource OpisKroku}"
+                       Text="Wskaż kolumnę, po której dzielimy raport, np. opiekuna klienta. Program sam ustali z powiązań w modelu, co z pozostałych tabel może trafić do odbiorcy. Sprawdź listę poniżej i popraw ją, jeśli coś się nie zgadza." />
+
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="Tabela modelu" VerticalAlignment="Center" Margin="0,0,8,6" />
+                <ComboBox  Grid.Row="0" Grid.Column="1" x:Name="ListaTabel" Width="300" Padding="4,3" Margin="0,0,0,6" VerticalAlignment="Center"
+                           SelectionChanged="Tabela_Changed" />
+                <TextBlock Grid.Row="0" Grid.Column="2" x:Name="OpisKolumn" VerticalAlignment="Center"
+                           Margin="12,0,0,6" Foreground="#555555" TextWrapping="Wrap" />
+
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="Kolumna" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <ComboBox  Grid.Row="1" Grid.Column="1" x:Name="ListaKolumn" Width="300" Padding="4,3" VerticalAlignment="Center"
+                           SelectionChanged="Kolumna_Changed" />
+                <TextBlock Grid.Row="1" Grid.Column="2" x:Name="OpisWartosci" VerticalAlignment="Center"
+                           Margin="12,0,0,0" Foreground="#555555" TextWrapping="Wrap" />
+            </Grid>
+
+            <TextBlock x:Name="Uwaga" Foreground="#8A5300" TextWrapping="Wrap" Margin="0,0,0,12" Visibility="Collapsed" />
+        </StackPanel>
+
+        <Border x:Name="RamkaCalych" DockPanel.Dock="Bottom" Background="#FFF7E6" BorderBrush="#E0A800" BorderThickness="1"
+                Padding="12" Margin="0,12,0,0" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock x:Name="OpisCalych" TextWrapping="Wrap" Margin="0,0,0,8" />
+                <CheckBox x:Name="PoleSprawdzone" Click="Sprawdzone_Click">
+                    <TextBlock TextWrapping="Wrap"
+                               Text="Sprawdzone: każdy odbiorca może zobaczyć te tabele w całości." />
+                </CheckBox>
+            </StackPanel>
+        </Border>
+
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+            <TextBlock x:Name="NaglowekFiltrow" FontWeight="SemiBold" VerticalAlignment="Center" Text="Co trafi do odbiorcy" />
+            <Button x:Name="PrzyciskOdNowa" Content="Ułóż od nowa z modelu" Click="OdNowa_Click"
+                    HorizontalAlignment="Right" Visibility="Collapsed"
+                    ToolTip="Odrzuca filtry z ustawień i własne zmiany, a zostawia to, co wynika z powiązań w modelu." />
+        </Grid>
+
+        <ListView x:Name="ListaFiltrow" VirtualizingPanel.IsVirtualizing="False">
+            <ListView.View>
+                <GridView>
+                    <GridViewColumn Header="Tabela" Width="170">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Where}" Foreground="#666666" FontSize="11" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn Header="Co dostanie odbiorca" Width="380">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <ComboBox Width="360" Padding="4,3" HorizontalAlignment="Left"
+                                          ItemsSource="{Binding Options}"
+                                          SelectedItem="{Binding Choice, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                          ToolTip="{Binding Choice.Label}" PreviewMouseWheel="Filtr_Wheel">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                    <GridViewColumn Header="Dlaczego" Width="260">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Why}" TextWrapping="Wrap">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="#555555" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding GoesWhole}" Value="True">
+                                                    <Setter Property="Foreground" Value="#8A5300" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                </GridView>
+            </ListView.View>
+        </ListView>
+    </DockPanel>
+</UserControl>

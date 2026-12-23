@@ -7,6 +7,7 @@ using ExcelFileSplitter.Interop;
 Console.OutputEncoding = Encoding.UTF8;
 
 int leftovers = ExcelProcessRegistry.KillLeftByEarlierRuns();
+LocalWork.Default.DeleteLeftByEarlierRuns();
 if (leftovers > 0)
     Console.WriteLine($"Zamknięto {leftovers} proces(ów) Excela, które zostały po poprzednim uruchomieniu programu.");
 
@@ -15,6 +16,7 @@ thread.SetApartmentState(ApartmentState.STA);
 thread.Start();
 thread.Join();
 ExcelProcessRegistry.KillOwn();
+LocalWork.Default.DeleteOwn();
 return Environment.ExitCode;
 
 static int RunCommand(string[] args)
@@ -236,7 +238,7 @@ static int RunSplit(SplitConfig config)
 {
     config.Validate();
     using var session = new ExcelSession();
-    var reporter = new ConsoleProgressReporter("split");
+    var reporter = new RecordingReporter(new ConsoleProgressReporter("split"));
     session.ReportStartupProblems(reporter);
 
     List<PassRun> runs = SplitRun.PlanAll(
@@ -257,8 +259,8 @@ static int RunSplit(SplitConfig config)
     if (planned == 0)
     {
         Console.Error.WriteLine(config.Mode == SplitMode.Worksheet
-            ? "Brak plików do wygenerowania - sprawdź Worksheet, SplitColumn/SplitColumns, Values/Keys albo Groups."
-            : "Brak plików do wygenerowania - sprawdź PowerPivot.SplitTable, SplitColumn, Values albo Groups.");
+            ? "Brak plików do wygenerowania - sprawdź Worksheet, SplitColumn/SplitColumns, Values/Keys, Groups albo Rule."
+            : "Brak plików do wygenerowania - sprawdź PowerPivot.SplitTable, SplitColumn, Values, Groups albo Rule.");
         return 1;
     }
 
@@ -271,7 +273,7 @@ static int RunSplit(SplitConfig config)
         reporter.Step(run.Config.Mode == SplitMode.Worksheet
             ? $"{prefix}{run.FileCount} plik(ów), tryb Worksheet, podział po: " +
               $"{string.Join(" + ", run.Config.SplitColumnNames)}, kombinacji w danych: {run.Info.SplitKeys.Count}"
-            : $"{prefix}{run.FileCount} plik(ów), wartości w modelu: {run.Info.SplitKeys.Count}, " +
+            : $"{prefix}{run.FileCount} plik(ów), wartości w danych: {run.Info.SplitKeys.Count}, " +
               $"cache: {(run.Config.PowerPivot.UseCache ? "TAK" : "nie")}");
 
         if (run.FileCount == 0) continue;
@@ -284,6 +286,7 @@ static int RunSplit(SplitConfig config)
     var stopwatch = Stopwatch.StartNew();
     var outcomes = SplitRun.Execute(session, runs, reporter);
     stopwatch.Stop();
+    if (config.SaveReport && outcomes.Count > 0) SplitReport.TrySave(config, runs, outcomes, reporter);
 
     var rejected = outcomes.Where(outcome => !outcome.Ok).ToList();
 

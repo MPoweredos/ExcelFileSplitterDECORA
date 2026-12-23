@@ -14,6 +14,15 @@ public static class PowerQuery
         return names;
     }
 
+    /// <summary>Kod M wszystkich zapytań. Null zamiast kodu = Excel nie chciał go podać.</summary>
+    public static Dictionary<string, string?> ReadFormulas(Excel.Workbook workbook)
+    {
+        var formulas = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (Excel.WorkbookQuery query in AllQueries(workbook))
+            formulas[query.Name] = Com.Or<string?>(() => query.Formula, null);
+        return formulas;
+    }
+
     public static bool QueryExists(Excel.Workbook workbook, string name) =>
         ListQueryNames(workbook).Any(existing => string.Equals(existing, name, StringComparison.OrdinalIgnoreCase));
 

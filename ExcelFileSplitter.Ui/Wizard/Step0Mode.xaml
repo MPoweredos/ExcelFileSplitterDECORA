@@ -12,7 +12,7 @@
                 <RadioButton x:Name="TrybZwykly" GroupName="Tryb" IsChecked="True"
                              Content="Zwykły plik Excela" FontWeight="SemiBold" />
                 <TextBlock Foreground="#555555" TextWrapping="Wrap" Margin="24,4,0,0"
-                           Text="Dane siedzą w komórkach arkusza albo w tabeli Excela. Podział kasuje wiersze pozostałych odbiorców i od razu zapisuje pliki - bez etapów pośrednich. Kreator ma pięć kroków." />
+                           Text="Dane siedzą w komórkach arkusza albo w tabeli Excela. Podział kasuje wiersze pozostałych odbiorców i od razu zapisuje pliki - bez etapów pośrednich. Kreator ma sześć kroków." />
             </StackPanel>
         </Border>
 
@@ -21,8 +21,28 @@
                 <RadioButton x:Name="TrybModelu" GroupName="Tryb"
                              Content="Plik z Modelem danych (Power Pivot)" FontWeight="SemiBold" />
                 <TextBlock Foreground="#555555" TextWrapping="Wrap" Margin="24,4,0,0"
-                           Text="Dane siedzą w modelu, a do pliku trafiają przez zapytania Power Query. Zawężenie idzie przez filtr wstrzyknięty w kod M i pełne odświeżenie, więc przed podziałem są dwa etapy: przygotowanie skoroszytu i zbudowanie cache. Kreator ma siedem kroków i wymaga pliku ustawień z sekcją Queries - szablon dostaniesz po drodze." />
+                           Text="Dane siedzą w modelu, a do pliku trafiają przez zapytania Power Query. Zawężenie idzie przez filtr wstrzyknięty w kod M i pełne odświeżenie, więc przed podziałem są dwa etapy: przygotowanie skoroszytu i zbudowanie cache. Filtry program układa sam z powiązań w modelu, a Ty je sprawdzasz." />
             </StackPanel>
         </Border>
+
+        <StackPanel x:Name="PanelOstatnich" Margin="0,20,0,0" Visibility="Collapsed">
+            <TextBlock Text="Ostatnio dzielone" FontWeight="SemiBold" Margin="0,0,0,2" />
+            <TextBlock Foreground="#555555" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Text="Przy każdym podziale program zapisuje kopię ustawień. „Użyj” wczytuje je i pyta, czy przejść od razu do ostatniego kroku, czy najpierw coś zmienić." />
+            <ItemsControl x:Name="ListaOstatnich">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Margin="0,0,0,8" ToolTip="{Binding Config.SourceWorkbook}">
+                            <Button DockPanel.Dock="Right" Content="Użyj" Click="Uzyj_Click" Tag="{Binding Path}" />
+                            <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                <Run Text="{Binding Report, Mode=OneWay}" FontWeight="SemiBold" />
+                                <Run Text="{Binding SplitBy, Mode=OneWay, StringFormat='według: {0}'}" />
+                                <Run Text="{Binding SavedAt, Mode=OneWay, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" Foreground="#777777" />
+                            </TextBlock>
+                        </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
     </StackPanel>
 </UserControl>

@@ -7,11 +7,6 @@ public sealed record ModelColumn(string Name, int DataType, bool IsCalculated);
 
 public sealed record ModelTableInfo(string Name, List<ModelColumn> Columns, long RowCount);
 
-public sealed record StaleTable(string Name, DateTime RefreshedAt)
-{
-    public override string ToString() => $"{Name} (data odświeżenia {RefreshedAt:yyyy-MM-dd HH\\:mm\\:ss})";
-}
-
 public static class ModelSchema
 {
     public static List<ModelTableInfo> ReadTables(Excel.Workbook workbook, ModelQuery model, bool countRows)
@@ -71,32 +66,6 @@ public static class ModelSchema
                 differences.Add($"dodatkowa tabela '{actualTable.Name}'");
 
         return differences;
-    }
-
-    public static Dictionary<string, DateTime?> ReadRefreshDates(Excel.Workbook workbook)
-    {
-        var refreshDates = new Dictionary<string, DateTime?>(StringComparer.OrdinalIgnoreCase);
-        foreach (Excel.ModelTable modelTable in workbook.Model.ModelTables)
-        {
-            refreshDates[modelTable.Name] =
-                Com.Or<DateTime?>(() => Convert.ToDateTime(((dynamic)modelTable).RefreshDate), null);
-        }
-        return refreshDates;
-    }
-
-    public static List<StaleTable> FindTablesNotRefreshed(
-        DateTime refreshStarted, Dictionary<string, DateTime?> afterRefresh, IEnumerable<string> tables)
-    {
-        DateTime threshold = RefreshClock.Threshold(refreshStarted);
-
-        var stale = new List<StaleTable>();
-        foreach (string name in tables)
-        {
-            if (!afterRefresh.TryGetValue(name, out DateTime? refreshed) || refreshed is null) continue;
-
-            if (refreshed.Value < threshold) stale.Add(new StaleTable(name, refreshed.Value));
-        }
-        return stale;
     }
 
     public static string DescribeDataType(int adoType) => adoType switch

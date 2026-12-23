@@ -26,6 +26,9 @@ public sealed class SplitPass : IKeySelection
 
     public List<RecipientGroup> Groups { get; set; } = [];
 
+    /// <summary>Null = plik dla każdej wartości z danych (albo z Values, Keys, Groups).</summary>
+    public FileRule? Rule { get; set; }
+
     public List<string> SheetsToKeep { get; set; } = [];
 
     public string FileNameTemplate { get; set; } = "";

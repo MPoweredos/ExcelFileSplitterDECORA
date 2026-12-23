@@ -23,6 +23,10 @@ public sealed record VerificationResult(
 
     public List<string> ValuesWithoutData => ExpectedValues.Where(value => !ValuesInModel.Contains(value, StringComparer.Ordinal)).ToList();
 
+    public Completeness? Completeness { get; init; }
+
+    public long? RowCount => DimensionRowCount > 0 ? DimensionRowCount : null;
+
     public bool Ok => Error is null
                       && ValuesInModel.Count > 0
                       && ForeignValues.Count == 0
@@ -30,7 +34,8 @@ public sealed record VerificationResult(
                       && StalePivotMembers.Count == 0
                       && Leaks.Count == 0
                       && SchemaDifferences.Count == 0
-                      && KeyProblems.Count == 0;
+                      && KeyProblems.Count == 0
+                      && Completeness is not { Wrong.Count: > 0 };
 
     public string Summary()
     {
@@ -63,6 +68,8 @@ public sealed record VerificationResult(
                          "nie widać: " + string.Join(" | ", StalePivotMembers.Take(4)));
         if (Leaks.Count > 0)
             problems.Add($"WYCIEK w paczce ({Leaks.Count}): " + string.Join(" | ", Leaks.Take(4)));
+        if (Completeness is { Wrong.Count: > 0 } completeness)
+            problems.Add($"niekompletne dane: {string.Join("; ", completeness.Wrong)}");
         return "WERYFIKACJA: " + string.Join("; ", problems);
     }
 }

@@ -11,6 +11,7 @@ public sealed partial class SplitConfig
             Values = Values,
             Keys = Keys,
             Groups = Groups,
+            Rule = Rule,
         }];
 
     public SplitConfig ForPass(SplitPass pass)
@@ -23,6 +24,7 @@ public sealed partial class SplitConfig
         copy.Values = pass.Values;
         copy.Keys = pass.Keys;
         copy.Groups = pass.Groups;
+        copy.Rule = pass.Rule;
 
         copy.SheetsToKeep = Recipients.MergeSheets(SheetsToKeep, pass.SheetsToKeep);
 

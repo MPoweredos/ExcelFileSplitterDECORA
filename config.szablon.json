@@ -37,6 +37,9 @@
         "Cache": true
       }
     ],
+    "WholeTables": [
+      "dim_Produkty"
+    ],
     "UseCache": true,
     "SliceCache": true,
     "ParallelFiles": 1,

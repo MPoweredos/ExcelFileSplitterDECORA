@@ -8,26 +8,26 @@
         <TextBlock Text="Wczytano ustawienia" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,4" />
         <TextBlock x:Name="OpisPliku" Foreground="#555555" TextWrapping="Wrap" Margin="0,0,0,18" />
 
-        <TextBlock Text="Co pominąć?" FontWeight="SemiBold" Margin="0,0,0,10" />
+        <TextBlock Text="Co dalej?" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <TextBlock TextWrapping="Wrap" Margin="0,0,0,18"
+                   Text="Możesz od razu przejść do ostatniego kroku z przyciskiem Start albo przejrzeć kreator od początku i coś zmienić. W obu przypadkach wczytane ustawienia są już wypełnione, a z ostatniego kroku możesz wrócić przyciskiem „Wstecz”." />
 
-        <CheckBox x:Name="PomijajPrzegladPliku" Margin="0,0,0,4"
-                  Content="Nie pytaj mnie o układ pliku - przyjmij to, co jest w ustawieniach" />
-        <TextBlock Foreground="#666666" TextWrapping="Wrap" Margin="24,0,0,16"
-                   Text="Kreator pominie ekrany: gdzie są dane, kolumna podziału oraz grupy i arkusze. Plik zostanie odczytany tak czy inaczej - pominięte są tylko pytania." />
-
-        <CheckBox x:Name="PomijajKontrole" Margin="0,0,0,4"
-                  Content="Nie zatrzymuj mnie na kontroli gotowości" />
-        <TextBlock Foreground="#666666" TextWrapping="Wrap" Margin="24,0,0,4"
-                   Text="Kontrola i tak się wykona - opiera się na tym samym odczycie skoroszytu, którego wymaga plan plików - ale jej zastrzeżenia nie zablokują startu. Zobaczysz je jako uwagi." />
-        <TextBlock x:Name="OstrzezenieKontroli" Foreground="#B00020" TextWrapping="Wrap" Margin="24,0,0,18"
-                   Text="To ta kontrola, która wyłapuje np. treść stojącą obok danych - przy kasowaniu całych wierszy znika ona razem z nimi." />
+        <StackPanel x:Name="PanelKontroli" Margin="0,0,0,14">
+            <CheckBox x:Name="PomijajKontrole" Margin="0,0,0,4"
+                      Content="Nie zatrzymuj mnie na kontroli gotowości" />
+            <TextBlock Foreground="#666666" TextWrapping="Wrap" Margin="24,0,0,4"
+                       Text="Kontrola i tak się wykona - opiera się na tym samym odczycie skoroszytu, którego wymaga plan plików - ale jej zastrzeżenia nie zablokują startu. Zobaczysz je jako uwagi." />
+            <TextBlock x:Name="OstrzezenieKontroli" Foreground="#B00020" TextWrapping="Wrap" Margin="24,0,0,4"
+                       Text="To ta kontrola, która wyłapuje np. treść stojącą obok danych - przy kasowaniu całych wierszy znika ona razem z nimi." />
+        </StackPanel>
 
         <TextBlock Foreground="#555555" TextWrapping="Wrap" Margin="0,0,0,18"
                    Text="Niezależnie od wyboru każdy gotowy plik jest sprawdzany po zapisaniu, a ten, który kontroli nie przejdzie, dostaje w nazwie _NIE_WYSYŁAĆ." />
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button Content="Anuluj" Click="Anuluj_Click" IsCancel="True" />
-            <Button Content="Dalej" Click="Dalej_Click" IsDefault="True" MinWidth="110" />
+            <Button Content="Przejrzyj i zmień" Click="Przejrzyj_Click" />
+            <Button Content="Przejdź do ostatniego kroku" Click="Ostatni_Click" IsDefault="True" />
         </StackPanel>
     </StackPanel>
 </Window>

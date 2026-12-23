@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using ExcelFileSplitter.Core;
 using Excel = Microsoft.Office.Interop.Excel;
 
 namespace ExcelFileSplitter.Interop;
@@ -233,8 +234,9 @@ public sealed class ExcelSession : IExcelProcess
         }
     }
 
-    public void RefreshAllAndWait(Excel.Workbook workbook, bool refreshPivotCaches, IProgressReporter reporter)
+    public RefreshTimes RefreshAllAndWait(Excel.Workbook workbook, bool refreshPivotCaches, IProgressReporter reporter)
     {
+        var preparing = Stopwatch.StartNew();
         int backgroundStillOn = 0;
         foreach (Excel.WorkbookConnection connection in workbook.Connections)
         {
@@ -245,7 +247,9 @@ public sealed class ExcelSession : IExcelProcess
             if (!oledb && !odbc) backgroundStillOn++;
         }
 
+        TimeSpan connections = preparing.Elapsed;
         (int missingItemsStillKept, int olapCaches) = LimitMissingItems(workbook);
+        TimeSpan pivots = preparing.Elapsed - connections;
 
         if (backgroundStillOn > 0)
             reporter.Warning($"{backgroundStillOn} połączeń zostało w trybie odświeżania w tle - zapis może " +
@@ -258,11 +262,16 @@ public sealed class ExcelSession : IExcelProcess
                              "nieaktualnych pozycji - mogą w nich zostać wartości, których w danych już nie ma");
 
         ReleaseUnusedComObjects();
+        if (preparing.Elapsed >= TimeSpan.FromSeconds(1))
+            reporter.Detail($"ustawienia przed odświeżeniem {preparing.Elapsed.Text()}: połączenia {connections.Text()}, " +
+                            $"tabele przestawne {pivots.Text()}, zwalnianie pamięci {(preparing.Elapsed - connections - pivots).Text()}");
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        DateTime started = DateTime.Now;
+        var stopwatch = Stopwatch.StartNew();
         workbook.RefreshAll();
         App.CalculateUntilAsyncQueriesDone();
         TimeSpan queryElapsed = stopwatch.Elapsed;
+        DateTime finished = DateTime.Now;
 
         stopwatch.Restart();
         int refreshedCaches = 0;
@@ -283,6 +292,8 @@ public sealed class ExcelSession : IExcelProcess
 
         reporter.Detail($"odświeżenie: zapytania i model {queryElapsed:mm\\:ss}, " +
                         $"cache tabel przestawnych: {(refreshPivotCaches ? $"{refreshedCaches} szt. {stopwatch.Elapsed:mm\\:ss}" : "pominięte")}");
+
+        return new RefreshTimes(started, finished);
     }
 
     private static bool HasBackgroundQuery(Excel.WorkbookConnection connection) =>

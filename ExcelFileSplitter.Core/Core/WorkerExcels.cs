@@ -74,7 +74,10 @@ internal sealed class WorkerExcels(ExcelReuse rules, Func<IExcelProcess> start, 
         slot.WaitsForVerification = false;
         if (slot.Excel is null) return;
 
-        string? why = rules.WhyReplace(slot.FilesInExcel, slot.Excel.MemoryBytes(), machine());
+        MachineMemory memory = machine();
+        if (rules.LowMemoryWarning(memory) is { } warning) reporter.Warning(warning);
+
+        string? why = rules.WhyReplace(slot.FilesInExcel, slot.Excel.MemoryBytes(), memory);
         if (why is not null) Close(reporter, why);
     }
 

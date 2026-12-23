@@ -7,6 +7,11 @@ public sealed record PassRun(SplitPass Pass, SplitConfig Config, WorkbookInfo In
     public string Label => Pass.Describe();
 
     public int FileCount => Plan.Files.Count;
+
+    /// <summary>Tabele modelu, które trafiłyby w całości do każdego pliku, a nikt tego nie potwierdził.</summary>
+    public List<string> UnconfirmedWholeTables() => Config.Mode == SplitMode.PowerPivot
+        ? Config.PowerPivot.UnconfirmedWholeTables(Info.ModelTables.Select(table => table.Name))
+        : [];
 }
 
 public sealed record StaleOutput(string Folder, List<string> Files)
@@ -40,22 +45,60 @@ public static class SplitRun
 
             WorkbookInfo info = inspect(forPass, previous);
             previous = info;
-            runs.Add(new PassRun(pass, forPass, info, Recipients.BuildPlan(forPass, info.SplitKeys)));
+            runs.Add(new PassRun(pass, forPass, info, Recipients.BuildPlan(forPass, info.SplitKeys, info.Grouping)));
         }
 
         return runs;
+    }
+
+    /// <summary>
+    /// Plan z samego cache, bez uruchamiania Excela - żeby pokazać, co powstanie, zanim program przygotuje skoroszyt i
+    /// odświeży dane. Pusty = nie da się go ułożyć.
+    /// </summary>
+    public static List<PassRun> Preview(SplitConfig config, IProgressReporter reporter)
+    {
+        if (config.Mode != SplitMode.PowerPivot || CacheValues.Read(config, reporter) is not { } cached) return [];
+
+        SplitPass pass = config.SplitPasses()[0];
+        SplitConfig forPass = config.ForPass(pass);
+        WorkbookInfo info = new WorkbookInfo([], [], [], [], [], [], [], [], [], null).WithKeysFromCache(cached, forPass);
+        return [new PassRun(pass, forPass, info, Recipients.BuildPlan(forPass, info.SplitKeys, info.Grouping))];
     }
 
     public static List<string> Problems(IReadOnlyList<PassRun> runs) =>
         Labelled(runs, run => run.Plan.Problems);
 
     public static List<string> Warnings(IReadOnlyList<PassRun> runs) =>
-        Labelled(runs, run => run.Plan.Warnings);
+        Labelled(runs, run => [.. run.Plan.Warnings, .. LeftOut(run), .. WholeTableWarnings(run)]);
+
+    /// <summary>Czyje dane nie trafią do żadnego pliku albo do pliku zbiorczego, w którym można by ich szukać. Osobno, bo okno pokazuje to też w podsumowaniu.</summary>
+    public static List<string> LeftOut(IReadOnlyList<PassRun> runs) => Labelled(runs, LeftOut);
+
+    private static List<string> LeftOut(PassRun run)
+    {
+        string? unassigned = RecipientPlan.DescribeUnassigned(run.Plan.Unassigned, run.Info.SplitKeys.Distinct().Count());
+        return
+        [
+            .. unassigned is null ? Array.Empty<string>() : [unassigned],
+            .. run.Plan.CollectiveNotes,
+            .. run.Info.SplitColumnWarnings,
+        ];
+    }
+
+    private static List<string> WholeTableWarnings(PassRun run)
+    {
+        List<string> whole = run.UnconfirmedWholeTables();
+        return whole.Count == 0
+            ? []
+            : [$"każdy plik dostanie w całości tabele modelu: {string.Join(", ", whole)} - ustawienia nic o nich nie mówią. " +
+               "Sprawdź je w kroku „Kolumna i filtry”"];
+    }
 
     public static List<string> Readiness(IReadOnlyList<PassRun> runs) =>
         Labelled(runs, run => Preflight.FindProblems(run.Info, run.Config, run.Plan.Files));
 
-    public static int FileCount(IReadOnlyList<PassRun> runs) => runs.Sum(run => run.FileCount);
+    public static int FileCount(IReadOnlyList<PassRun> runs, IReadOnlySet<string>? onlyThese = null) =>
+        runs.Sum(run => Selected(run, onlyThese).Count);
 
     public static List<StaleOutput> StaleOutputFiles(IReadOnlyList<PassRun> runs)
     {

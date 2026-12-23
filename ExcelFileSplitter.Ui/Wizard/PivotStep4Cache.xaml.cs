@@ -21,7 +21,7 @@ public partial class PivotStep4Cache : UserControl, IWizardStep
         ListaLogu.ItemsSource = _host.LogLines;
     }
 
-    public string Title => "4. Cache (etap 1)";
+    public string Title => "Cache (etap 1)";
 
     public Task EnterAsync()
     {

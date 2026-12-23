@@ -19,7 +19,7 @@ public partial class PivotStep3Prepare : UserControl, IWizardStep
         ListaLogu.ItemsSource = _host.LogLines;
     }
 
-    public string Title => "3. Przygotowanie";
+    public string Title => "Przygotowanie";
 
     public Task EnterAsync()
     {
@@ -39,6 +39,11 @@ public partial class PivotStep3Prepare : UserControl, IWizardStep
                 "Nie ma jeszcze skoroszytu roboczego - kliknij \"Przygotuj skoroszyt\". " +
                 "Bez niego dalsze etapy pracowałyby na nieprzygotowanym raporcie.");
 
+        if (WorkbookPreparer.TryFileMatchesSettings(config.PreparedWorkbookPath(), config) == false)
+            return Task.FromResult<string?>(
+                "Skoroszyt roboczy ma inne filtry niż wybrane w poprzednim kroku - kliknij \"Przygotuj ponownie\". " +
+                "O zawartości plików decydują filtry z tego skoroszytu.");
+
         return Task.FromResult<string?>(null);
     }
 
@@ -53,6 +58,14 @@ public partial class PivotStep3Prepare : UserControl, IWizardStep
                              (exists
                                  ? $"   (istnieje, z {File.GetLastWriteTime(prepared):yyyy-MM-dd HH:mm})"
                                  : "   (jeszcze nie istnieje)");
+
+        string? reason = !exists ? null
+            : WorkbookPreparer.TryFileMatchesSettings(prepared, config) == false ? "Skoroszyt roboczy ma inne filtry niż wybrane w poprzednim kroku - przygotuj go ponownie."
+            : File.GetLastWriteTimeUtc(prepared) < File.GetLastWriteTimeUtc(config.SourceWorkbook)
+                ? "Raport był zapisywany po przygotowaniu skoroszytu roboczego. Jeśli coś się w nim zmieniło, przygotuj go ponownie."
+                : null;
+        Uwaga.Text = reason ?? "";
+        Uwaga.Visibility = reason is null ? Visibility.Collapsed : Visibility.Visible;
 
         PrzyciskPrzygotuj.Content = exists ? "Przygotuj ponownie" : "Przygotuj skoroszyt";
     }

@@ -10,6 +10,10 @@ public sealed class SplitWorkspace : IDisposable
     private bool _readsSheetData;
     private bool _disposed;
 
+    /// <summary>Skąd otworzyć skoroszyt. Pytamy przy każdym otwarciu, bo kopia lokalna mogła się zestarzeć.</summary>
+    private Func<IProgressReporter?, string>? _whereToOpen;
+
+    /// <summary>Plik wskazany przez użytkownika, także wtedy, gdy otwarta jest jego kopia lokalna.</summary>
     public string? WorkbookPath { get; private set; }
 
     public WorkbookOutline? Outline { get; private set; }
@@ -31,7 +35,7 @@ public sealed class SplitWorkspace : IDisposable
             if (WorkbookPath is null)
                 throw new InvalidOperationException("Skoroszyt nie jest otwarty - najpierw wskaż plik do podziału.");
 
-            _workbook = OpenSource(WorkbookPath, _readsSheetData, reporter: null);
+            _workbook = OpenSource(_whereToOpen?.Invoke(null) ?? WorkbookPath, _readsSheetData, reporter: null);
             return _workbook;
         }
     }
@@ -108,10 +112,11 @@ public sealed class SplitWorkspace : IDisposable
         }
     }
 
-    public WorkbookOutline OpenWorkbook(string path, IProgressReporter reporter, bool findDataCandidates = true) =>
-        Do(() => OpenWorkbookCore(path, reporter, findDataCandidates));
+    public WorkbookOutline OpenWorkbook(SplitConfig config, IProgressReporter reporter, bool findDataCandidates = true) =>
+        Do(() => OpenWorkbookCore(config, config.SourceWorkbook, reporter, findDataCandidates));
 
-    private WorkbookOutline OpenWorkbookCore(string path, IProgressReporter reporter, bool findDataCandidates)
+    private WorkbookOutline OpenWorkbookCore(
+        SplitConfig config, string path, IProgressReporter reporter, bool findDataCandidates)
     {
         if (!File.Exists(path))
             throw new FileNotFoundException($"Nie ma pliku '{path}'.", path);
@@ -121,7 +126,8 @@ public sealed class SplitWorkspace : IDisposable
         string fullPath = Path.GetFullPath(path);
         reporter.Step($"Otwieram {Path.GetFileName(fullPath)}");
         Session.ReportStartupProblems(reporter);
-        _workbook = OpenSource(fullPath, findDataCandidates, reporter);
+        _whereToOpen = to => config.ReadFrom(fullPath, to);
+        _workbook = OpenSource(_whereToOpen(reporter), findDataCandidates, reporter);
         _readsSheetData = findDataCandidates;
         WorkbookPath = fullPath;
 
@@ -177,6 +183,38 @@ public sealed class SplitWorkspace : IDisposable
         return SplitKeyCount.Tally(keys);
     }
 
+    /// <summary>Wszystkie kolumny danych, według których można by łączyć odbiorców w pliki zbiorcze.</summary>
+    public List<KeyGrouping> ReadGroupings(WorksheetOptions source, IReadOnlyList<string> splitColumns) =>
+        Do(() => ReadGroupingsCore(source, splitColumns));
+
+    private List<KeyGrouping> ReadGroupingsCore(WorksheetOptions source, IReadOnlyList<string> splitColumns)
+    {
+        DataRange data = WorksheetTable.Find(OpenedWorkbook, source.Table, source.Sheet, source.HeaderRow);
+        List<string[]> keyColumns = splitColumns.Select(Read).ToList();
+        if (keyColumns.Count == 0) return [];
+
+        List<string> others = data.Headers
+            .Where(header => !string.IsNullOrWhiteSpace(header) && !splitColumns.Contains(header, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        var scan = new GroupingScan(others, giveUpOnLongLists: true);
+
+        int[] keyOfRow = Enumerable.Range(0, keyColumns.Min(column => column.Length))
+            .Select(row => new SplitKey(keyColumns.Select(column => column[row])))
+            .Select(key => key.IsIncomplete ? -1 : scan.KeyId(key))
+            .ToArray();
+
+        for (int column = 0; column < others.Count; column++)
+        {
+            string[] values = Read(others[column]);
+            for (int row = 0; row < Math.Min(values.Length, keyOfRow.Length); row++)
+                if (keyOfRow[row] >= 0) scan.Add(keyOfRow[row], column, values[row]);
+        }
+        return scan.Result();
+
+        string[] Read(string column) =>
+            WorksheetTable.ReadColumn(OpenedWorkbook, data, WorksheetTable.ColumnIndexOf(data, column));
+    }
+
     public WorkbookInfo Inspect(
         SplitConfig config, IProgressReporter reporter, bool readSplitValues = true, WorkbookInfo? reuse = null) =>
         config.Mode == SplitMode.Worksheet
@@ -230,15 +268,40 @@ public sealed class SplitWorkspace : IDisposable
         bool findDataCandidates = config.Mode == SplitMode.Worksheet;
 
         return config.Mode == SplitMode.Worksheet
-            ? Do(() => OpenWorkbookCore(path, reporter, findDataCandidates))
-            : RetryOnFreshExcel(() => OpenWorkbookCore(path, reporter, findDataCandidates), reporter);
+            ? Do(() => OpenWorkbookCore(config, path, reporter, findDataCandidates))
+            : RetryOnFreshExcel(() => OpenWorkbookCore(config, path, reporter, findDataCandidates), reporter);
     }
 
-    public List<SplitKey> ReadModelValues(string table, string column, IProgressReporter reporter) =>
+    /// <summary>Otwiera oryginalny raport i czyta z niego to, z czego układa się filtry.</summary>
+    public (WorkbookOutline Outline, ModelFacts Facts) ReadModel(SplitConfig config, IProgressReporter reporter) =>
+        RetryOnFreshExcel(() =>
+        {
+            WorkbookOutline outline = OpenWorkbookCore(config, config.SourceWorkbook, reporter, findDataCandidates: false);
+            return (outline, ModelFactsReader.Read(OpenedWorkbook, config.ReadFrom(outline.Path, reporter), reporter));
+        }, reporter);
+
+    /// <summary>
+    /// Wartości kolumny podziału i tabele, które mają kolumnę o tej samej nazwie, ale bez ani jednej wspólnej
+    /// wartości - to inna kolumna i filtr zostawiłby taką tabelę pustą.
+    /// </summary>
+    public (List<SplitKey> Values, HashSet<string> OnlyNameInCommon) ReadSplitColumn(
+        ModelFacts facts, string table, string column, IProgressReporter reporter) =>
         RetryOnFreshExcel(() =>
         {
             using var model = new ModelQuery(OpenedWorkbook);
-            return model.ReadDistinctValues(table, column).Select(value => SplitKey.Of(value)).ToList();
+            List<string> values = model.ReadDistinctValues(table, column);
+            var wanted = new HashSet<string>(values, StringComparer.Ordinal);
+
+            var onlyName = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ReportTable other in facts.Tables)
+            {
+                if (!other.InModel || ModelFacts.Same(other.Name, table) || !facts.CanFilterBy(other, column)) continue;
+
+                List<string>? otherValues = Com.Or<List<string>?>(() => model.ReadDistinctValues(other.Name, column), null);
+                if (otherValues is not null && !otherValues.Any(wanted.Contains)) onlyName.Add(other.Name);
+            }
+
+            return (values.Select(value => SplitKey.Of(value)).ToList(), onlyName);
         }, reporter);
 
     public string Prepare(SplitConfig config, IProgressReporter reporter) => Do(() =>
@@ -267,9 +330,35 @@ public sealed class SplitWorkspace : IDisposable
         }
     }
 
-    public List<PassRun> InspectAll(SplitConfig config, IProgressReporter reporter, bool readSplitValues = true) =>
-        Do(() => SplitRun.PlanAll(
+    public List<PassRun> InspectAll(SplitConfig config, IProgressReporter reporter, bool readSplitValues = true)
+    {
+        // W trybie modelu wcześniejsze kroki czytają oryginalny raport, a dzielimy skoroszyt roboczy.
+        if (config.Mode == SplitMode.PowerPivot
+            && !string.Equals(WorkbookPath, config.WorkbookToProcess(), StringComparison.OrdinalIgnoreCase))
+            OpenForProcessing(config, reporter);
+
+        return Do(() => SplitRun.PlanAll(
             config, (forPass, reuse) => Inspect(forPass, reporter, readSplitValues, reuse), reporter));
+    }
+
+    /// <summary>Wszystko, co dzieje się po kliknięciu Start.</summary>
+    public StartResult Start(
+        SplitConfig config, StartOrder order, IProgressReporter reporter, CancellationToken cancellation = default)
+    {
+        var recorder = new RecordingReporter(reporter);
+        StartResult result = StartSequence.Run(
+            order,
+            new StartStages(
+                () => Prepare(config, recorder),
+                () => BuildCache(config, recorder),
+                () => InspectAll(config, recorder),
+                (runs, onlyThese) => Split(runs, recorder, cancellation, onlyThese)),
+            recorder, cancellation);
+
+        return result.Outcomes.Count == 0 || !config.SaveReport
+            ? result
+            : result with { ReportPath = SplitReport.TrySave(config, result.Runs, result.Outcomes, recorder) };
+    }
 
     public List<SplitOutcome> Split(
         IReadOnlyList<PassRun> runs,

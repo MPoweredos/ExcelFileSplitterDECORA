@@ -76,11 +76,11 @@ internal static class CsvFields
 {
     public const char Delimiter = ';';
 
-    public static List<string> Split(string record)
+    public static List<string> Split(string record, char delimiter = Delimiter)
     {
         var fields = new List<string>();
         int position = 0;
-        while (position <= record.Length) fields.Add(Read(record, ref position));
+        while (position <= record.Length) fields.Add(Read(record, ref position, delimiter));
         return fields;
     }
 
@@ -96,7 +96,7 @@ internal static class CsvFields
         return position > record.Length ? "" : Read(record, ref position);
     }
 
-    private static string Read(string record, ref int position)
+    private static string Read(string record, ref int position, char separator = Delimiter)
     {
         if (position < record.Length && record[position] == '"')
         {
@@ -120,7 +120,7 @@ internal static class CsvFields
                     continue;
                 }
 
-                int delimiter = record.IndexOf(Delimiter, quote + 1);
+                int delimiter = record.IndexOf(separator, quote + 1);
                 int end = delimiter < 0 ? record.Length : delimiter;
                 value.Append(record, quote + 1, end - quote - 1);
                 position = end + 1;
@@ -128,7 +128,7 @@ internal static class CsvFields
             }
         }
 
-        int next = record.IndexOf(Delimiter, position);
+        int next = record.IndexOf(separator, position);
         int stop = next < 0 ? record.Length : next;
         string text = record.Substring(position, stop - position);
         position = stop + 1;

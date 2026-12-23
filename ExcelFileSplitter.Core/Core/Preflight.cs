@@ -7,10 +7,15 @@ public static class Preflight
         var problems = new List<string>();
 
         if (info.OutdatedQueries.Count > 0)
-            problems.Add("skoroszyt nie jest przygotowany bieżącą wersją aplikacji (zapytania: " +
-                         string.Join(", ", info.OutdatedQueries) + ") - uruchom `prepare`, a potem `cache`");
+            problems.Add("skoroszyt roboczy nie pasuje do ustawień albo do tej wersji programu (zapytania: " +
+                         string.Join(", ", info.OutdatedQueries) + ") - przygotuj go ponownie (krok „Przygotowanie”, " +
+                         "a w wersji konsolowej `prepare`)");
 
         problems.AddRange(info.DataProblems);
+
+        if (config.Mode == SplitMode.PowerPivot && config.PowerPivot is { UseCache: true, CacheFolder.Length: > 0 } options
+            && ModelCacheBuilder.IsUnfinished(options.CacheFolder))
+            problems.Add("cache nie został dokończony albo nie przeszedł kontroli - zbuduj go jeszcze raz");
 
         foreach (SheetSet set in DistinctSheetSets(config, recipients))
             foreach (string problem in SheetDependencies.FindSheetProblems(info, config, set.Sheets))

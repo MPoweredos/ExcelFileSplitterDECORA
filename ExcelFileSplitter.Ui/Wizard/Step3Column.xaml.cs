@@ -34,7 +34,7 @@ public partial class Step3Column : UserControl, IWizardStep
         if (problem is not null) _host.Log(new ProgressLine(ProgressKind.Warning, problem));
     }
 
-    public string Title => "3. Kolumny podziału";
+    public string Title => "Kolumny podziału";
 
     public async Task EnterAsync()
     {
@@ -188,6 +188,7 @@ public partial class Step3Column : UserControl, IWizardStep
                 pass.Values = [];
                 pass.Keys = [];
                 pass.Groups = [];
+                pass.Rule = null;
             }
 
             _loadedColumns = columns;

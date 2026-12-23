@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Xml;
 using ExcelFileSplitter.Interop;
@@ -5,12 +6,10 @@ using Excel = Microsoft.Office.Interop.Excel;
 
 namespace ExcelFileSplitter.Core;
 
-public sealed class RefreshNotConfirmedException(string message, string summary, bool fileWasSaved)
+public sealed class RefreshNotConfirmedException(string message, string summary)
     : InvalidOperationException(message)
 {
     public string Summary { get; } = summary;
-
-    public bool FileWasSaved { get; } = fileWasSaved;
 }
 
 public sealed class PowerPivotSplit : IParallelSplitStrategy
@@ -20,12 +19,20 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
     private readonly IReadOnlyList<ModelTableInfo> _referenceTables;
     private List<CollapsedPivot> _collapsedPivots = [];
 
+    private string? _basePath;
+    private string? _localCache;
     private string? _expandedCopyPath;
     private List<CollapsedPivot> _expandedInCopy = [];
     private CacheSlicer? _slicer;
     private ExcelReuse _reuse = new(filesPerExcel: 1, memoryLimitBytes: 0);
     private WorkerExcels? _workerExcels;
     private int _skippedQueriesReported;
+    private CachedSplitColumn? _rowsOfRecipients;
+
+    /// <summary>Co wczytał ostatnio utworzony plik o tej ścieżce. Dla kontroli kompletności.</summary>
+    private readonly ConcurrentDictionary<string, LoadedRows> _loadedRows = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed record LoadedRows(IReadOnlyList<SlicedTable>? Slice, Dictionary<string, QueryFill>? Fills);
     private bool _queriesSkippedInCopy;
 
     public PowerPivotSplit(
@@ -55,11 +62,14 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
 
     private WorkerExcels Excels => _workerExcels ??= new WorkerExcels(_reuse, StartExcel, ReadMachineMemory);
 
+    /// <summary>Skoroszyt, z którego powstają pliki. Ustalany raz, żeby w połowie przebiegu nie zmienił się na inny.</summary>
+    private string BasePath => _basePath ??= _config.WorkbookToProcess();
+
     public void PrepareOnce(IProgressReporter reporter)
     {
         PrepareExcelReuse(reporter);
 
-        string path = _config.WorkbookToProcess();
+        string path = _basePath = _config.WorkbookToRead(reporter);
         try
         {
             _collapsedPivots = CollapsedPivotLayout.Find(path, _config.PowerPivot.NarrowedTables());
@@ -78,7 +88,36 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
                             "rozwinięta na czas odświeżenia i zwinięta z powrotem");
 
         PrepareCacheSlices(reporter);
+        PrepareCompletenessCheck(reporter);
         if (_collapsedPivots.Count > 0) PrepareExpandedCopy(reporter);
+    }
+
+    private void PrepareCompletenessCheck(IProgressReporter reporter)
+    {
+        if (!_config.CheckCompleteness) return;
+
+        string? why = null;
+        if (!_config.Verify) why = "weryfikacja plików jest wyłączona";
+        else if ((_rowsOfRecipients = CacheValues.Read(_config, reporter)) is null)
+            why = _config.PowerPivot.UseCache
+                ? $"nie da się odczytać z cache tabeli '{_config.PowerPivot.SplitTable}'"
+                : "podział nie czyta z cache, więc nie ma z czym porównać";
+
+        if (why is not null) reporter.Warning($"kontrola kompletności się nie odbędzie: {why}");
+    }
+
+    private VerificationResult WithCompleteness(VerificationResult result, Recipient recipient)
+    {
+        if (_rowsOfRecipients is null || result.Error is not null) return result;
+
+        _loadedRows.TryGetValue(result.FilePath, out LoadedRows? loaded);
+        var keys = recipient.Keys.ToHashSet();
+        long expected = _rowsOfRecipients.Keys.Where(entry => keys.Contains(entry.Key)).Sum(entry => entry.RowCount ?? 0);
+        return result with
+        {
+            Completeness = Completeness.OfModel(
+                _config.PowerPivot.SplitTable, expected, result.DimensionRowCount, loaded?.Slice, loaded?.Fills),
+        };
     }
 
     private void PrepareExcelReuse(IProgressReporter reporter)
@@ -114,7 +153,9 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
 
         try
         {
-            _slicer = new CacheSlicer(options, options.CacheFolder);
+            _localCache = _config.Local.CopyOfFolder(
+                Path.GetFullPath(options.CacheFolder), CacheSlicer.FilesOf(options), _config.LocalCopyOverMegabytes, reporter);
+            _slicer = new CacheSlicer(options, _localCache ?? options.CacheFolder);
             reporter.Detail("cache CSV będzie cięty na odbiorców - każdy plik czyta tylko wiersze, które mogą do " +
                             "niego trafić; o zawartości pliku nadal decyduje filtr w zapytaniu, a sprawdza ją weryfikacja");
         }
@@ -129,7 +170,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
     private void PrepareExpandedCopy(IProgressReporter reporter)
     {
         const string what = "kopia z rozwiniętymi tabelami: ";
-        string source = _config.WorkbookToProcess();
+        string source = BasePath;
         string path = Path.Combine(
             Path.GetTempPath(), $"efs-rozwiniete-{Guid.NewGuid():N}{Path.GetExtension(source)}");
         var stopwatch = Stopwatch.StartNew();
@@ -208,6 +249,12 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
             DeleteFile(_expandedCopyPath);
             _expandedCopyPath = null;
         }
+
+        if (_localCache is not null)
+        {
+            LocalWork.DeleteFolder(_localCache);
+            _localCache = null;
+        }
     }
 
     private static void DeleteFile(string path)
@@ -245,7 +292,8 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
 
     private VerificationResult VerifyOnce(string outputPath, Recipient recipient, IProgressReporter reporter)
     {
-        FileVerifier verify = VerifyFile ?? VerifyInExcel;
+        FileVerifier check = VerifyFile ?? VerifyInExcel;
+        FileVerifier verify = (excel, path, whose, log) => WithCompleteness(check(excel, path, whose, log), whose);
 
         if (Excels.WaitingForVerification is IExcelProcess sameExcel)
         {
@@ -304,7 +352,8 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
                 try
                 {
                     DateTime refreshStarted = CreateOnce(recipient, outputPath, splitValue, slice, fromCopy, reporter);
-                    CheckQueriesRefreshedInFile(outputPath, refreshStarted, reporter);
+                    Dictionary<string, QueryFill>? fills = CheckQueriesRefreshedInFile(outputPath, refreshStarted, reporter);
+                    _loadedRows[outputPath] = new LoadedRows(slice?.Tables, fills);
                     return null;
                 }
                 catch (RefreshNotConfirmedException exception) when (secondChance || Excels.FileInReusedExcel)
@@ -314,7 +363,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
                                      (inReusedExcel
                                          ? " (ten robił już inne pliki)"
                                          : "; jeśli i wtedy się nie potwierdzi, plik dostanie _NIE_WYSYŁAĆ"));
-                    if (exception.FileWasSaved) DescribeModelInFile(outputPath, reporter);
+                    DescribeModelInFile(outputPath, reporter);
                     Excels.Close(reporter);
 
                     if (inReusedExcel) Excels.NoteProblem(reporter);
@@ -404,7 +453,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         }
 
         return (_expandedCopyPath is null ? "" : $"kopia z rozwiniętymi tabelami {Size(_expandedCopyPath)}, ") +
-               $"przygotowany skoroszyt {Size(_config.WorkbookToProcess())}, wolne miejsce: {Free(outputPath)} " +
+               $"przygotowany skoroszyt {Size(BasePath)}, wolne miejsce: {Free(outputPath)} " +
                $"na dysku plików odbiorców, {Free(Path.GetTempPath())} na dysku TEMP";
     }
 
@@ -444,7 +493,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         fromCopy = fromCopy && _expandedCopyPath is not null;
 
         var copying = Stopwatch.StartNew();
-        File.Copy(fromCopy ? _expandedCopyPath! : _config.WorkbookToProcess(), outputPath, overwrite: true);
+        File.Copy(fromCopy ? _expandedCopyPath! : BasePath, outputPath, overwrite: true);
         File.SetAttributes(outputPath, FileAttributes.Normal);
         reporter.Detail($"kopia skoroszytu {copying.Elapsed.Text()}");
 
@@ -485,7 +534,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
     {
         if (string.IsNullOrWhiteSpace(_config.PowerPivot.CacheFolder)) return null;
 
-        string cacheFolder = Path.GetFullPath(_config.PowerPivot.CacheFolder);
+        string cacheFolder = _localCache ?? Path.GetFullPath(_config.PowerPivot.CacheFolder);
         return cacheFolder.EndsWith(Path.DirectorySeparatorChar) ? cacheFolder : cacheFolder + Path.DirectorySeparatorChar;
     }
 
@@ -528,29 +577,14 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
                 ? OnKeptSheets(recipient, _expandedInCopy).ToList()
                 : CollapsedPivots.ExpandBeforeRefresh(workbook, OnKeptSheets(recipient, _collapsedPivots), reporter);
 
-            refreshStarted = DateTime.Now;
-
             var stopwatch = Stopwatch.StartNew();
-            session.RefreshAllAndWait(workbook, _config.PowerPivot.RefreshPivotCaches, reporter);
-
-            var checking = Stopwatch.StartNew();
-            var notRefreshed = ModelSchema.FindTablesNotRefreshed(
-                refreshStarted, ModelSchema.ReadRefreshDates(workbook),
-                _config.PowerPivot.Queries.Select(query => query.Name));
-            if (notRefreshed.Count > 0)
-                throw new RefreshNotConfirmedException(
-                    $"nie odświeżyły się tabele: {string.Join(", ", notRefreshed)} - zostałyby w nich dane sprzed podziału. " +
-                    $"Odświeżenie zaczęło się {refreshStarted:yyyy-MM-dd HH\\:mm\\:ss}. " +
-                    "Sprawdź zapytania w przygotowanym skoroszycie (edytor Power Query).",
-                    $"model zgłasza, że nie odświeżyły się tabele: {string.Join(", ", notRefreshed)}",
-                    fileWasSaved: false);
-            if (checking.Elapsed >= TimeSpan.FromSeconds(1))
-                reporter.Detail($"sprawdzenie dat odświeżenia w modelu {checking.Elapsed.Text()}");
+            refreshStarted = session.RefreshAllAndWait(workbook, _config.PowerPivot.RefreshPivotCaches, reporter).Started;
 
             CollapsedPivots.CollapseBack(workbook, expanded, reporter);
 
+            var charts = Stopwatch.StartNew();
             int refreshedCharts = CachedData.RefreshChartCaches(workbook, reporter);
-            reporter.Detail($"odświeżenie {stopwatch.Elapsed.Text()} ({refreshedCharts} wykres(ów))");
+            reporter.Detail($"odświeżenie {stopwatch.Elapsed.Text()} (w tym {refreshedCharts} wykres(ów) {charts.Elapsed.Text()})");
 
             stopwatch.Restart();
             SplitExecutor.DeleteSheetsNotKept(workbook, recipient.SheetsToKeep);
@@ -615,21 +649,24 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         }
     }
 
-    private void CheckQueriesRefreshedInFile(string outputPath, DateTime refreshStarted, IProgressReporter reporter)
+    private Dictionary<string, QueryFill>? CheckQueriesRefreshedInFile(string outputPath, DateTime refreshStarted, IProgressReporter reporter)
     {
         Dictionary<string, QueryFill>? fills = QueryRefreshLog.Read(outputPath);
         List<string> queries = _config.PowerPivot.Queries.Select(query => query.Name).ToList();
         if (fills is null)
         {
-            reporter.Detail("w pliku nie ma zapisu odświeżenia zapytań Power Query - nie da się sprawdzić go w pliku");
-            return;
+            reporter.Warning("w pliku nie ma zapisu odświeżenia zapytań Power Query - nie da się potwierdzić, że się " +
+                             "odświeżyły; zostaje sama weryfikacja zawartości");
+            return null;
         }
 
         reporter.Detail("wiersze po odświeżeniu: " + string.Join(", ", queries.Select(query =>
-            fills.TryGetValue(query, out QueryFill? fill) && fill.Rows is long rows ? $"{query} {rows:N0}" : $"{query} ?")));
+            fills.TryGetValue(query, out QueryFill? fill) && fill.Rows is long rows
+                ? $"{query} {rows:N0}{ReadyAfter(fill, refreshStarted)}"
+                : $"{query} ?")));
 
         List<QueryFill> stale = QueryRefreshLog.NotRefreshed(fills, queries, refreshStarted.ToUniversalTime());
-        if (stale.Count == 0) return;
+        if (stale.Count == 0) return fills;
 
         string details = string.Join("; ", stale.Select(fill =>
             $"'{fill.Query}' - " + (fill.LastFilledUtc is DateTime lastFilled
@@ -640,9 +677,12 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
             "czyli dane wszystkich odbiorców. Otwórz przygotowany skoroszyt, odśwież te zapytania i sprawdź, jaki " +
             "błąd zgłasza Power Query (np. brak dostępu do plików źródłowych albo do cache CSV) i czy są " +
             "włączone w „Odśwież wszystko”.",
-            $"zapis odświeżenia zapytań w pliku jest nieaktualny ({details})",
-            fileWasSaved: true);
+            $"zapis odświeżenia zapytań w pliku jest nieaktualny ({details})");
     }
+
+    /// <summary>Kiedy tabela była gotowa. Reszta czasu odświeżenia to obliczenia i tabele przestawne.</summary>
+    private static string ReadyAfter(QueryFill fill, DateTime refreshStarted) =>
+        fill.LastFilledUtc?.ToLocalTime() - refreshStarted is { Ticks: >= 0 } after ? $" (gotowe po {after.TotalSeconds:0} s)" : "";
 
     private void ApplyHardening(Excel.Workbook workbook, IProgressReporter reporter)
     {

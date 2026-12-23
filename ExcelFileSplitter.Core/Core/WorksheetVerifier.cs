@@ -22,6 +22,10 @@ public sealed record WorksheetVerificationResult(
 
     public List<SplitKey> KeysWithoutData => ExpectedKeys.Where(key => !KeysInData.Contains(key)).ToList();
 
+    public Completeness? Completeness { get; init; }
+
+    public long? RowCount => KeptRowCount > 0 ? KeptRowCount : null;
+
     public bool Ok => Error is null
                       && (KeptRowCount > 0 || EmptyAllowed)
                       && (KeysInData.Count > 0 || EmptyAllowed)
@@ -29,7 +33,8 @@ public sealed record WorksheetVerificationResult(
                       && StaleSlicerItems.Count == 0
                       && StalePivotCaches.Count == 0
                       && BrokenFormulas.Count == 0
-                      && Leaks.Count == 0;
+                      && Leaks.Count == 0
+                      && Completeness is not { Wrong.Count: > 0 };
 
     public string Summary()
     {
@@ -68,6 +73,8 @@ public sealed record WorksheetVerificationResult(
                          string.Join(" | ", StaleSlicerItems.Take(4)));
         if (Leaks.Count > 0)
             problems.Add($"WYCIEK w paczce ({Leaks.Count}): " + string.Join(" | ", Leaks.Take(4)));
+        if (Completeness is { Wrong.Count: > 0 } completeness)
+            problems.Add($"niekompletne dane: {string.Join("; ", completeness.Wrong)}");
         return "WERYFIKACJA: " + string.Join("; ", problems);
     }
 }
@@ -101,6 +108,7 @@ public static class WorksheetVerifier
                 path, expectedKeys, evidence.KeysInData, evidence.KeptRowCount, evidence.DataSheetInFile,
                 evidence.StaleSlicerItems, evidence.BrokenFormulas, leaks, nameCoincidences, null)
             {
+                Completeness = evidence.Completeness,
                 EmptyAllowed = config.Worksheet.AllowEmptyRecipients,
                 StalePivotCaches = [.. evidence.StalePivotTables, .. staleInFile],
             };

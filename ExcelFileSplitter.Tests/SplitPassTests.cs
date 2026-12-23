@@ -188,6 +188,7 @@ public class SplitPassTests : IDisposable
             Values = ["WARTOSC A"],
             Keys = [["Pierwsza A", "Druga A"]],
             Groups = [new RecipientGroup { Name = "Grupa", Values = ["WARTOSC A"] }],
+            Rule = new FileRule { EverythingName = "TOTAL" },
             SheetsToKeep = ["Arkusz podzialu"],
             FileNameTemplate = "Wlasny_{podzial}_{value}.xlsx",
             OutputFolder = Path.Combine(Path.GetTempPath(), "efs-pass-wlasny"),
@@ -215,6 +216,9 @@ public class SplitPassTests : IDisposable
 
             [nameof(SplitPass.Groups)] =
                 () => Assert.Same(pass.Groups, forPass.Groups),
+
+            [nameof(SplitPass.Rule)] =
+                () => Assert.Same(pass.Rule, forPass.Rule),
 
             [nameof(SplitPass.SheetsToKeep)] =
                 () => Assert.Equal("Dashboard, Arkusz podzialu", string.Join(", ", forPass.SheetsToKeep)),

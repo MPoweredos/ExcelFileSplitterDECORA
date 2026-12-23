@@ -1,0 +1,30 @@
+<Window x:Class="ExcelFileSplitter.Ui.Wizard.MailWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:kreator="clr-namespace:ExcelFileSplitter.Ui.Wizard"
+        Title="Przygotuj maile" Width="1040" Height="740" MinWidth="800" MinHeight="600"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner" Closing="Window_Closing">
+
+    <DockPanel Margin="24">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Style="{StaticResource NaglowekKroku}" Text="Maile do odbiorców" />
+            <TextBlock Style="{StaticResource OpisKroku}"
+                       Text="Program przygotuje osobny szkic z załącznikiem dla każdego zaznaczonego pliku. Niczego nie wysyła - każdy mail wyślesz sam, po sprawdzeniu adresu i załącznika. Na liście są tylko pliki, które w tym podziale przeszły kontrolę." />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <TextBlock Foreground="#666666" TextWrapping="Wrap" Margin="0,0,0,10"
+                       Text="Treść i adresy zostają w ustawieniach tego raportu. Żeby były też w Twoim pliku ustawień, kliknij po zamknięciu okna „Zapisz ustawienia”." />
+            <TextBlock x:Name="Wynik" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,10" />
+            <StackPanel x:Name="Przyciski" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Utwórz szkice w Outlooku" Click="Outlook_Click"
+                        ToolTip="Szkice pojawią się w Wersjach roboczych. Działa z klasycznym Outlookiem." />
+                <Button Content="Zapisz jako pliki .eml" Click="Pliki_Click"
+                        ToolTip="Dla nowego Outlooka i innych programów pocztowych. Każdy plik otwiera się jako mail do wysłania - przed wysłaniem sprawdź, czy ma załącznik." />
+                <Button Content="Zamknij" Click="Zamknij_Click" IsCancel="True" />
+            </StackPanel>
+        </StackPanel>
+
+        <kreator:MailEditor x:Name="Edytor" />
+    </DockPanel>
+</Window>
