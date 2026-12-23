@@ -25,8 +25,13 @@ public partial class Step1File : UserControl, IWizardStep
         PoleZrodlo.Text = config.SourceWorkbook;
         PoleWynik.Text = config.OutputFolder;
         PoleSzablon.Text = config.FileNameTemplate;
+        ShowLocalCopy();
         return Task.CompletedTask;
     }
+
+    private void ShowLocalCopy() => KopiaLokalna.Show(_host.State.Config, PoleZrodlo.Text.Trim(), PoleWynik.Text.Trim());
+
+    private void Sciezka_LostFocus(object sender, RoutedEventArgs e) => ShowLocalCopy();
 
     public void Flush()
     {
@@ -88,6 +93,7 @@ public partial class Step1File : UserControl, IWizardStep
         PoleZrodlo.Text = dialog.FileName;
         if (PoleWynik.Text.Length == 0)
             PoleWynik.Text = Path.Combine(Path.GetDirectoryName(dialog.FileName) ?? "", "Podzielone");
+        ShowLocalCopy();
     }
 
     private void Wynik_Click(object sender, RoutedEventArgs e)
@@ -95,6 +101,7 @@ public partial class Step1File : UserControl, IWizardStep
         var dialog = new OpenFolderDialog { Title = "Folder na pliki wynikowe" };
         if (PoleWynik.Text.Length > 0) dialog.InitialDirectory = PoleWynik.Text;
         if (dialog.ShowDialog() == true) PoleWynik.Text = dialog.FolderName;
+        ShowLocalCopy();
     }
 
     private static void TrySetInitialDirectory(OpenFileDialog dialog, string path)

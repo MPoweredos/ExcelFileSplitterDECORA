@@ -24,6 +24,9 @@ public sealed record WorkbookInfo(
     /// <summary>Kogo lista odbiorców może nie obejmować i które wiersze nie trafią do nikogo.</summary>
     public List<string> SplitColumnWarnings { get; init; } = [];
 
+    /// <summary>Zapisy wartości podziału, których filtr nie znajdzie, bo różnią się od częstszego zapisu tej samej wartości.</summary>
+    public List<string> OtherSpellings { get; init; } = [];
+
     /// <summary>Podział odbiorców na pliki zbiorcze według kolumny z reguły; null = reguła go nie używa albo kolumny nie ma.</summary>
     public KeyGrouping? Grouping { get; init; }
 
@@ -45,6 +48,7 @@ public sealed record WorkbookInfo(
             SplitKeys = fresh,
             KeysOnlyInWorkbook = SplitValueChanges.Between(SplitKeys, fresh).Gone,
             SplitColumnWarnings = cached.LeftOut(),
+            OtherSpellings = cached.OtherSpellings.Select(other => other.Value).ToList(),
             Grouping = cached.Grouping,
         };
     }

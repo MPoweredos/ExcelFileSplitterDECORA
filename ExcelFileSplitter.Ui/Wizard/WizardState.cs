@@ -238,7 +238,7 @@ public sealed class WizardState
 
     public bool SkipReadinessCheck { get; set; }
 
-    public void Load(SplitConfig config, string path)
+    public void Load(SplitConfig config, string? path)
     {
         Config = config;
         ConfigPath = path;

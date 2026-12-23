@@ -20,6 +20,14 @@ public static class ModelCacheBuilder
 {
     private const string CheckCopyPrefix = "_kontrola_odswiezenia_";
 
+    private const string UnfinishedMark = "_cache_niegotowy.txt";
+
+    /// <summary>
+    /// Czy w folderze jest cache, którego zapis się nie skończył albo który nie przeszedł kontroli. Znacznik leży na dysku,
+    /// żeby po ponownym uruchomieniu programu nikt nie podzielił raportu na takich danych.
+    /// </summary>
+    public static bool IsUnfinished(string cacheFolder) => File.Exists(Path.Combine(cacheFolder, UnfinishedMark));
+
     public static CacheResult BuildCache(ExcelSession session, SplitConfig config, IProgressReporter reporter)
     {
         string cacheFolder = Path.GetFullPath(config.PowerPivot.CacheFolder);
@@ -51,6 +59,8 @@ public static class ModelCacheBuilder
             reporter.Detail($"odświeżenie ze źródeł: {fromSources:mm\\:ss}");
 
             stopwatch.Restart();
+            string mark = Path.Combine(cacheFolder, UnfinishedMark);
+            File.WriteAllText(mark, "Ten cache nie jest gotowy albo nie przeszedł kontroli. Zbuduj go jeszcze raz przed podziałem.");
             List<ModelTableInfo> originalTables;
             List<TableSchema> dumpedTables;
             using (var model = new ModelQuery(workbook))
@@ -75,6 +85,7 @@ public static class ModelCacheBuilder
             reporter.Detail($"cache razem {whole.Elapsed:mm\\:ss}: źródła {fromSources:mm\\:ss}, zapis CSV {dumping:mm\\:ss}, " +
                             $"kontrola odświeżenia {confirming:mm\\:ss}" +
                             (selfCheck ? $", samokontrola {stopwatch.Elapsed:mm\\:ss}" : ""));
+            if (problems.Count == 0) File.Delete(mark);
             return new CacheResult(dumpedTables, selfCheck || problems.Count > 0, problems);
         }
         finally

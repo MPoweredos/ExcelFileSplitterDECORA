@@ -35,6 +35,7 @@ public partial class Step4Groups : UserControl, IWizardStep
 
     public async Task EnterAsync()
     {
+        await ReadSheetsAsync();
         await ReadKeysFromCacheAsync();
         if (_host.State.CurrentPass.Rule is { HasCollective: true }) await FindGroupingsAsync();
 
@@ -77,6 +78,24 @@ public partial class Step4Groups : UserControl, IWizardStep
         SelectGroup(_groups.FirstOrDefault());
         ShowSource();
         ShowUnassigned();
+    }
+
+    /// <summary>Po wczytaniu ustawień kreator idzie prosto do podsumowania, więc nikt jeszcze nie odczytał arkuszy raportu.</summary>
+    private async Task ReadSheetsAsync()
+    {
+        SplitConfig config = _host.State.Config;
+        if (_host.State.Outline is not null) return;
+
+        try
+        {
+            _host.State.Outline = await _host.RunAsync(
+                "Czytam arkusze raportu",
+                (workspace, reporter) => workspace.OpenWorkbook(config, reporter, findDataCandidates: config.Mode == SplitMode.Worksheet));
+        }
+        catch (Exception exception)
+        {
+            _host.Log(new ProgressLine(ProgressKind.Warning, $"nie udało się odczytać arkuszy raportu: {exception.Message.Trim()}"));
+        }
     }
 
     private bool CanFindGroupings =>
@@ -388,7 +407,9 @@ public partial class Step4Groups : UserControl, IWizardStep
 
         string? dataSheet = _host.State.Data?.SheetName;
 
-        return _host.State.SheetNames
+        // Bez odczytanego raportu zostają arkusze z ustawień - inaczej wyjście z tego kroku by je skasowało.
+        List<string> names = _host.State.Outline is null ? chosen.ToList() : _host.State.SheetNames;
+        return names
             .Select(name => new PickItem
             {
                 Text = name,

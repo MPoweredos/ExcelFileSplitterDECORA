@@ -24,5 +24,25 @@
                            Text="Dane siedzą w modelu, a do pliku trafiają przez zapytania Power Query. Zawężenie idzie przez filtr wstrzyknięty w kod M i pełne odświeżenie, więc przed podziałem są dwa etapy: przygotowanie skoroszytu i zbudowanie cache. Filtry program układa sam z powiązań w modelu, a Ty je sprawdzasz." />
             </StackPanel>
         </Border>
+
+        <StackPanel x:Name="PanelOstatnich" Margin="0,20,0,0" Visibility="Collapsed">
+            <TextBlock Text="Ostatnio dzielone" FontWeight="SemiBold" Margin="0,0,0,2" />
+            <TextBlock Foreground="#555555" TextWrapping="Wrap" Margin="0,0,0,8"
+                       Text="Przy każdym podziale program zapisuje kopię ustawień. „Użyj” wczytuje je i przechodzi od razu do przycisku Start." />
+            <ItemsControl x:Name="ListaOstatnich">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel Margin="0,0,0,8" ToolTip="{Binding Config.SourceWorkbook}">
+                            <Button DockPanel.Dock="Right" Content="Użyj" Click="Uzyj_Click" Tag="{Binding Path}" />
+                            <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                <Run Text="{Binding Report, Mode=OneWay}" FontWeight="SemiBold" />
+                                <Run Text="{Binding SplitBy, Mode=OneWay, StringFormat='według: {0}'}" />
+                                <Run Text="{Binding SavedAt, Mode=OneWay, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" Foreground="#777777" />
+                            </TextBlock>
+                        </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
     </StackPanel>
 </UserControl>

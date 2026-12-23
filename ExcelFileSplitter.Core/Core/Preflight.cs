@@ -13,6 +13,10 @@ public static class Preflight
 
         problems.AddRange(info.DataProblems);
 
+        if (config.Mode == SplitMode.PowerPivot && config.PowerPivot is { UseCache: true, CacheFolder.Length: > 0 } options
+            && ModelCacheBuilder.IsUnfinished(options.CacheFolder))
+            problems.Add("cache nie został dokończony albo nie przeszedł kontroli - zbuduj go jeszcze raz");
+
         foreach (SheetSet set in DistinctSheetSets(config, recipients))
             foreach (string problem in SheetDependencies.FindSheetProblems(info, config, set.Sheets))
                 problems.Add(set.Label is null ? problem : $"{set.Label} - {problem}");

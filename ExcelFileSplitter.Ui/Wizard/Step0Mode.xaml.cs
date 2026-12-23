@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
 using ExcelFileSplitter.Core;
 
@@ -21,7 +22,16 @@ public partial class Step0Mode : UserControl, IWizardStep
         bool pivot = _host.State.Config.Mode == SplitMode.PowerPivot;
         TrybModelu.IsChecked = pivot;
         TrybZwykly.IsChecked = !pivot;
+
+        List<SavedSettings> recent = SettingsBackup.Default.Recent(5);
+        ListaOstatnich.ItemsSource = recent;
+        PanelOstatnich.Visibility = recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         return Task.CompletedTask;
+    }
+
+    private async void Uzyj_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is string path) await _host.LoadSettingsAsync(path, isBackup: true);
     }
 
     public void Flush() => _host.State.Config.Mode = Chosen();

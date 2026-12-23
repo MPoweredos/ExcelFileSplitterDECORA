@@ -185,7 +185,7 @@ public partial class MainWindow : Window, IWizardHost
         string question = duringSplit
             ? "Trwa podział. Zamknięcie teraz może zostawić w folderze wynikowym plik, który został " +
               "zapisany, ale jeszcze nie sprawdzony - a taki plik wygląda na gotowy do wysłania.\n\n" +
-              "Przerwać podział? Bieżący plik zostanie dokończony i sprawdzony, potem okno się zamknie."
+              "Przerwać podział? To, co jest teraz w toku, zostanie dokończone i sprawdzone, potem okno się zamknie."
             : "Excel jest w trakcie pracy nad plikiem. Zamknąć program, gdy tylko skończy?";
 
         MessageBoxResult answer = MessageBox.Show(
@@ -198,7 +198,7 @@ public partial class MainWindow : Window, IWizardHost
         Cancel();
         UpdateNavigation();
         StanPracy.Text = duringSplit
-            ? "Przerywam - zamknę okno, gdy bieżący plik będzie gotowy i sprawdzony."
+            ? "Przerywam - zamknę okno, gdy skończy się to, co jest teraz w toku."
             : "Zamknę okno, gdy Excel skończy to, co robi.";
     }
 
@@ -228,7 +228,7 @@ public partial class MainWindow : Window, IWizardHost
         bool duringSplit = _cancellation is not null;
         string question = duringSplit
             ? "Trwa podział. Przerwać go i zacząć od nowa?\n\n" +
-              "Bieżący plik zostanie dokończony i sprawdzony, potem kreator wróci na początek."
+              "To, co jest teraz w toku, zostanie dokończone i sprawdzone, potem kreator wróci na początek."
             : "Excel jest w trakcie pracy nad plikiem. Zacząć od nowa, gdy tylko skończy?";
 
         MessageBoxResult answer = MessageBox.Show(
@@ -239,7 +239,7 @@ public partial class MainWindow : Window, IWizardHost
         Cancel();
         UpdateNavigation();
         StanPracy.Text = duringSplit
-            ? "Przerywam - zacznę od nowa, gdy bieżący plik będzie gotowy i sprawdzony."
+            ? "Przerywam - zacznę od nowa, gdy skończy się to, co jest teraz w toku."
             : "Zacznę od nowa, gdy Excel skończy to, co robi.";
     }
 
@@ -359,12 +359,17 @@ public partial class MainWindow : Window, IWizardHost
             Filter = "Ustawienia podziału (*.json)|*.json|Wszystkie pliki|*.*",
             CheckFileExists = true,
         };
-        if (picker.ShowDialog() != true) return;
+        if (picker.ShowDialog() == true) await LoadSettingsAsync(picker.FileName, isBackup: false);
+    }
+
+    public async Task LoadSettingsAsync(string path, bool isBackup)
+    {
+        if (_busy) return;
 
         SplitConfig config;
         try
         {
-            config = SplitConfig.Load(picker.FileName);
+            config = SplitConfig.Load(path);
         }
         catch (Exception ex)
         {
@@ -372,17 +377,16 @@ public partial class MainWindow : Window, IWizardHost
             return;
         }
 
-        bool worksheet = config.Mode == SplitMode.Worksheet;
         LoadedConfigDialog? options = null;
 
-        if (worksheet)
+        if (config.Mode == SplitMode.Worksheet && !isBackup)
         {
-            options = new LoadedConfigDialog(config, picker.FileName) { Owner = this };
+            options = new LoadedConfigDialog(config, path) { Owner = this };
             if (options.ShowDialog() != true) return;
         }
 
-        State.Load(config, picker.FileName);
-        State.SkipFileReview = options?.SkipFileReview ?? false;
+        State.Load(config, isBackup ? null : path);
+        State.SkipFileReview = options?.SkipFileReview ?? true;
         State.SkipReadinessCheck = options?.SkipReadinessCheck ?? false;
 
         RebuildSteps(config.Mode);
@@ -391,14 +395,26 @@ public partial class MainWindow : Window, IWizardHost
 
         if (!State.SkipFileReview)
         {
-            StanPracy.Text = $"Wczytano ustawienia z {Path.GetFileName(picker.FileName)} - " +
+            StanPracy.Text = $"Wczytano ustawienia z {Path.GetFileName(path)} - " +
                              "przejdź kreatorem, żeby je potwierdzić.";
             _index = 1;
             await ShowStepAsync();
             return;
         }
 
-        await JumpToSummaryAsync(picker.FileName);
+        await JumpToSummaryAsync(path);
+    }
+
+    public void BackUpSettings()
+    {
+        try
+        {
+            SettingsBackup.Default.Save(State.Config, DateTime.Now);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log(new ProgressLine(ProgressKind.Warning, $"nie udało się odłożyć kopii ustawień: {ex.Message.Trim()}"));
+        }
     }
 
     private async Task JumpToSummaryAsync(string configPath)
@@ -407,6 +423,16 @@ public partial class MainWindow : Window, IWizardHost
 
         try
         {
+            if (config.Mode == SplitMode.PowerPivot)
+            {
+                // Podsumowanie samo sprawdzi skoroszyt roboczy i cache, a czego brakuje, zrobi przycisk Start.
+                config.Validate();
+                StanPracy.Text = $"Wczytano ustawienia z {Path.GetFileName(configPath)}.";
+                _index = _steps.Count - 1;
+                await ShowStepAsync();
+                return;
+            }
+
             var loaded = await RunAsync(
                 $"Czytam {Path.GetFileName(config.SourceWorkbook)} według wczytanych ustawień",
                 (workspace, reporter) =>
@@ -429,7 +455,7 @@ public partial class MainWindow : Window, IWizardHost
             State.SkipFileReview = false;
             Komunikat.Text = $"Nie udało się użyć wczytanych ustawień: {ex.Message}";
             StanPracy.Text = "Przejdź kreatorem i popraw to, co się nie zgadza.";
-            _index = 0;
+            _index = 1;
             await ShowStepAsync();
             return;
         }

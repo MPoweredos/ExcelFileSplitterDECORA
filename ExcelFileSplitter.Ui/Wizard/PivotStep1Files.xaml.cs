@@ -28,8 +28,14 @@ public partial class PivotStep1Files : UserControl, IWizardStep
         PoleSzablon.Text = config.FileNameTemplate;
 
         ShowPreparedPath();
+        ShowLocalCopy();
         return Task.CompletedTask;
     }
+
+    private void ShowLocalCopy() => KopiaLokalna.Show(
+        _host.State.Config, PoleZrodlo.Text.Trim(), PoleWynik.Text.Trim(), PoleCache.Text.Trim());
+
+    private void Sciezka_LostFocus(object sender, RoutedEventArgs e) => ShowLocalCopy();
 
     public void Flush()
     {
@@ -102,17 +108,26 @@ public partial class PivotStep1Files : UserControl, IWizardStep
         if (folder is null) return;
 
         if (PoleWynik.Text.Length == 0) PoleWynik.Text = Path.Combine(folder, "Podzielone");
-        if (PoleCache.Text.Length == 0) PoleCache.Text = Path.Combine(folder, "cache");
+        if (PoleCache.Text.Length == 0) PoleCache.Text = SuggestedCacheFolder(dialog.FileName, folder);
+        ShowLocalCopy();
     }
+
+    /// <summary>Każdy plik odbiorcy czyta z cache, więc przy raporcie z sieci cache lepiej trzymać na tym komputerze.</summary>
+    private static string SuggestedCacheFolder(string source, string folder) => LocalWork.Default.IsRemote(source)
+        ? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ExcelFileSplitter", "cache",
+            Path.GetFileNameWithoutExtension(source))
+        : Path.Combine(folder, "cache");
 
     private void Wynik_Click(object sender, RoutedEventArgs e) => Pick(PoleWynik, "Folder na pliki wynikowe");
 
     private void Cache_Click(object sender, RoutedEventArgs e) => Pick(PoleCache, "Folder na cache");
 
-    private static void Pick(TextBox target, string title)
+    private void Pick(TextBox target, string title)
     {
         var dialog = new OpenFolderDialog { Title = title };
         if (target.Text.Length > 0) dialog.InitialDirectory = target.Text;
         if (dialog.ShowDialog() == true) target.Text = dialog.FolderName;
+        ShowLocalCopy();
     }
 }

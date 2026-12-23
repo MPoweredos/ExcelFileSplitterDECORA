@@ -7,6 +7,11 @@ public sealed record PassRun(SplitPass Pass, SplitConfig Config, WorkbookInfo In
     public string Label => Pass.Describe();
 
     public int FileCount => Plan.Files.Count;
+
+    /// <summary>Tabele modelu, które trafiłyby w całości do każdego pliku, a nikt tego nie potwierdził.</summary>
+    public List<string> UnconfirmedWholeTables() => Config.Mode == SplitMode.PowerPivot
+        ? Config.PowerPivot.UnconfirmedWholeTables(Info.ModelTables.Select(table => table.Name))
+        : [];
 }
 
 public sealed record StaleOutput(string Folder, List<string> Files)
@@ -46,6 +51,20 @@ public static class SplitRun
         return runs;
     }
 
+    /// <summary>
+    /// Plan z samego cache, bez uruchamiania Excela - żeby pokazać, co powstanie, zanim program przygotuje skoroszyt i
+    /// odświeży dane. Pusty = nie da się go ułożyć.
+    /// </summary>
+    public static List<PassRun> Preview(SplitConfig config, IProgressReporter reporter)
+    {
+        if (config.Mode != SplitMode.PowerPivot || CacheValues.Read(config, reporter) is not { } cached) return [];
+
+        SplitPass pass = config.SplitPasses()[0];
+        SplitConfig forPass = config.ForPass(pass);
+        WorkbookInfo info = new WorkbookInfo([], [], [], [], [], [], [], [], [], null).WithKeysFromCache(cached, forPass);
+        return [new PassRun(pass, forPass, info, Recipients.BuildPlan(forPass, info.SplitKeys, info.Grouping))];
+    }
+
     public static List<string> Problems(IReadOnlyList<PassRun> runs) =>
         Labelled(runs, run => run.Plan.Problems);
 
@@ -68,9 +87,7 @@ public static class SplitRun
 
     private static List<string> WholeTableWarnings(PassRun run)
     {
-        if (run.Config.Mode != SplitMode.PowerPivot) return [];
-
-        List<string> whole = run.Config.PowerPivot.UnconfirmedWholeTables(run.Info.ModelTables.Select(table => table.Name));
+        List<string> whole = run.UnconfirmedWholeTables();
         return whole.Count == 0
             ? []
             : [$"każdy plik dostanie w całości tabele modelu: {string.Join(", ", whole)} - ustawienia nic o nich nie mówią. " +
@@ -80,7 +97,8 @@ public static class SplitRun
     public static List<string> Readiness(IReadOnlyList<PassRun> runs) =>
         Labelled(runs, run => Preflight.FindProblems(run.Info, run.Config, run.Plan.Files));
 
-    public static int FileCount(IReadOnlyList<PassRun> runs) => runs.Sum(run => run.FileCount);
+    public static int FileCount(IReadOnlyList<PassRun> runs, IReadOnlySet<string>? onlyThese = null) =>
+        runs.Sum(run => Selected(run, onlyThese).Count);
 
     public static List<StaleOutput> StaleOutputFiles(IReadOnlyList<PassRun> runs)
     {

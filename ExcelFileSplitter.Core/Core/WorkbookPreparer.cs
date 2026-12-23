@@ -53,6 +53,33 @@ public static class WorkbookPreparer
                && config.PowerPivot.Queries.All(query => MatchesSettings(code, config, query));
     }
 
+    /// <summary>Jak <see cref="FileMatchesSettings"/>, ale kłopot z odczytem pliku to też „nie da się tego odczytać”.</summary>
+    public static bool? TryFileMatchesSettings(string preparedPath, SplitConfig config)
+    {
+        try
+        {
+            return FileMatchesSettings(preparedPath, config);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException
+                                              or FormatException or System.Xml.XmlException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Dlaczego skoroszyt roboczy trzeba przygotować (jeszcze raz); null = pasuje do raportu i ustawień.</summary>
+    public static string? WhyPrepareAgain(SplitConfig config)
+    {
+        string prepared = config.PreparedWorkbookPath();
+        if (!File.Exists(prepared)) return "nie ma jeszcze skoroszytu roboczego";
+        if (TryFileMatchesSettings(prepared, config) == false) return "ma inne filtry niż ustawienia albo powstał w starszej wersji programu";
+
+        DateTime madeAt = File.GetLastWriteTime(prepared), reportSavedAt = File.GetLastWriteTime(config.SourceWorkbook);
+        return madeAt < reportSavedAt
+            ? $"raport był zapisany {reportSavedAt:dd.MM HH\\:mm}, już po przygotowaniu skoroszytu roboczego ({madeAt:dd.MM HH\\:mm})"
+            : null;
+    }
+
     private static bool MatchesSettings(string code, SplitConfig config, QuerySpec query)
     {
         if (code.Contains(SettingsMark(config, query), StringComparison.Ordinal)) return true;

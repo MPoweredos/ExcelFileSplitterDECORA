@@ -341,6 +341,18 @@ public sealed class SplitWorkspace : IDisposable
             config, (forPass, reuse) => Inspect(forPass, reporter, readSplitValues, reuse), reporter));
     }
 
+    /// <summary>Wszystko, co dzieje się po kliknięciu Start.</summary>
+    public StartResult Start(
+        SplitConfig config, StartOrder order, IProgressReporter reporter, CancellationToken cancellation = default) =>
+        StartSequence.Run(
+            order,
+            new StartStages(
+                () => Prepare(config, reporter),
+                () => BuildCache(config, reporter),
+                () => InspectAll(config, reporter),
+                (runs, onlyThese) => Split(runs, reporter, cancellation, onlyThese)),
+            reporter, cancellation);
+
     public List<SplitOutcome> Split(
         IReadOnlyList<PassRun> runs,
         IProgressReporter reporter,

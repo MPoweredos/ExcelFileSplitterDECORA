@@ -10,7 +10,7 @@
 
         <TextBlock Text="Co pominąć?" FontWeight="SemiBold" Margin="0,0,0,10" />
 
-        <CheckBox x:Name="PomijajPrzegladPliku" Margin="0,0,0,4"
+        <CheckBox x:Name="PomijajPrzegladPliku" Margin="0,0,0,4" IsChecked="True"
                   Content="Nie pytaj mnie o układ pliku - przyjmij to, co jest w ustawieniach" />
         <TextBlock Foreground="#666666" TextWrapping="Wrap" Margin="24,0,0,16"
                    Text="Kreator pominie ekrany: gdzie są dane, kolumna podziału oraz grupy i arkusze. Plik zostanie odczytany tak czy inaczej - pominięte są tylko pytania." />
