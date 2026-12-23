@@ -57,6 +57,18 @@ public sealed class PassDraft
         Keys.Select(entry => entry.Key).ToList(),
         GroupingBy(rule.CollectiveColumn));
 
+    /// <summary>Jakie pliki powstałyby z obecnych ustawień tego podziału.</summary>
+    public RecipientPlan Plan(SplitConfig config) => Recipients.BuildPlan(
+        config.ForPass(Pass), Keys.Select(entry => entry.Key).ToList(), GroupingOfRule);
+
+    /// <summary>Kto należy do którego pliku zbiorczego; null = reguła nie łączy albo trzeba to dopiero policzyć.</summary>
+    public KeyGrouping? GroupingOfRule => Pass.Rule is not { HasCollective: true } rule
+        ? null
+        : GroupingBy(rule.CollectiveColumn) ?? (Cached?.Grouping is { } read
+                                                && string.Equals(read.Column, rule.CollectiveColumn.Trim(), StringComparison.OrdinalIgnoreCase)
+            ? read
+            : null);
+
     public SplitValueChanges Changes =>
         SplitValueChanges.Between(_keysInReport.Select(entry => entry.Key), Keys.Select(entry => entry.Key));
 
@@ -231,6 +243,16 @@ public sealed class WizardState
         if (Drafts.Count == 0) Drafts = [new PassDraft()];
         Current = 0;
     }
+
+    /// <summary>Pliki, które powstaną, w postaci listy do wpisania adresów. Samych plików jeszcze nie ma.</summary>
+    public List<MailFile> PlannedMailFiles() => Drafts
+        .SelectMany(draft =>
+        {
+            SplitConfig config = Config.ForPass(draft.Pass);
+            return draft.Plan(Config).Files.Select(file => new MailFile(
+                file.Name, config.OutputFileNameFor(file.Name), file.Keys.Count, Bytes: 0, WrittenUtc: default, Doubts: []));
+        })
+        .ToList();
 
     public string? ConfigPath { get; set; }
 

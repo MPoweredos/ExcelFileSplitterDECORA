@@ -126,6 +126,7 @@ public partial class MainWindow : Window, IWizardHost
                 new Step2Data(this),
                 new Step3Column(this),
                 new Step4Groups(this),
+                new StepMail(this),
                 new Step5Run(this),
             ]
             :
@@ -136,6 +137,7 @@ public partial class MainWindow : Window, IWizardHost
                 new PivotStep3Prepare(this),
                 new PivotStep4Cache(this),
                 new Step4Groups(this),
+                new StepMail(this),
                 new Step5Run(this),
             ];
 

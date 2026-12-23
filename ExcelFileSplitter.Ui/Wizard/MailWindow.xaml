@@ -1,7 +1,8 @@
 <Window x:Class="ExcelFileSplitter.Ui.Wizard.MailWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Przygotuj maile" Width="1040" Height="720" MinWidth="760" MinHeight="560"
+        xmlns:kreator="clr-namespace:ExcelFileSplitter.Ui.Wizard"
+        Title="Przygotuj maile" Width="1040" Height="740" MinWidth="800" MinHeight="600"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner" Closing="Window_Closing">
 
     <DockPanel Margin="24">
@@ -9,80 +10,21 @@
             <TextBlock Style="{StaticResource NaglowekKroku}" Text="Maile do odbiorców" />
             <TextBlock Style="{StaticResource OpisKroku}"
                        Text="Program przygotuje osobny szkic z załącznikiem dla każdego zaznaczonego pliku. Niczego nie wysyła - każdy mail wyślesz sam, po sprawdzeniu adresu i załącznika. Na liście są tylko pliki, które w tym podziale przeszły kontrolę." />
-
-            <Grid x:Name="Tresc" Margin="0,0,0,12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <TextBlock Grid.Row="0" Text="Temat" VerticalAlignment="Center" Margin="0,0,12,8" />
-                <TextBox Grid.Row="0" Grid.Column="1" x:Name="PoleTemat" Padding="4,3" Margin="0,0,0,8" />
-
-                <TextBlock Grid.Row="1" Text="Do wiadomości" VerticalAlignment="Center" Margin="0,0,12,8" />
-                <TextBox Grid.Row="1" Grid.Column="1" x:Name="PoleDw" Padding="4,3" Margin="0,0,0,8"
-                         ToolTip="Te adresy dostaną kopię każdego maila, razem z załącznikiem. Kilka adresów oddziel średnikiem." />
-
-                <TextBlock Grid.Row="2" Text="Treść" Margin="0,4,12,8" />
-                <TextBox Grid.Row="2" Grid.Column="1" x:Name="PoleTresc" Padding="4,3" Margin="0,0,0,4" Height="84"
-                         AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
-
-                <TextBlock Grid.Row="3" Grid.Column="1" Foreground="#666666" TextWrapping="Wrap"
-                           Text="W temacie i treści możesz użyć: {value} - nazwa odbiorcy, {raport} - nazwa raportu, {plik} - nazwa załącznika, {data} - dzisiejsza data." />
-            </Grid>
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
             <TextBlock Foreground="#666666" TextWrapping="Wrap" Margin="0,0,0,10"
                        Text="Treść i adresy zostają w ustawieniach tego raportu. Żeby były też w Twoim pliku ustawień, kliknij po zamknięciu okna „Zapisz ustawienia”." />
             <TextBlock x:Name="Wynik" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,10" />
-            <DockPanel x:Name="Przyciski" LastChildFill="False">
-                <Button DockPanel.Dock="Left" Content="Wklej adresy z Excela" Click="Wklej_Click" Margin="0"
-                        ToolTip="Skopiuj w Excelu dwie kolumny: nazwę odbiorcy (taką jak na liście) i adres, a potem kliknij tutaj." />
-                <Button DockPanel.Dock="Right" Content="Zamknij" Click="Zamknij_Click" IsCancel="True" />
-                <Button DockPanel.Dock="Right" Content="Zapisz jako pliki .eml" Click="Pliki_Click"
-                        ToolTip="Dla nowego Outlooka i innych programów pocztowych. Każdy plik otwiera się jako mail do wysłania - przed wysłaniem sprawdź, czy ma załącznik." />
-                <Button DockPanel.Dock="Right" x:Name="PrzyciskOutlook" Content="Utwórz szkice w Outlooku" Click="Outlook_Click"
+            <StackPanel x:Name="Przyciski" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Utwórz szkice w Outlooku" Click="Outlook_Click"
                         ToolTip="Szkice pojawią się w Wersjach roboczych. Działa z klasycznym Outlookiem." />
-            </DockPanel>
+                <Button Content="Zapisz jako pliki .eml" Click="Pliki_Click"
+                        ToolTip="Dla nowego Outlooka i innych programów pocztowych. Każdy plik otwiera się jako mail do wysłania - przed wysłaniem sprawdź, czy ma załącznik." />
+                <Button Content="Zamknij" Click="Zamknij_Click" IsCancel="True" />
+            </StackPanel>
         </StackPanel>
 
-        <DataGrid x:Name="Lista" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
-                  CanUserReorderColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                  HorizontalGridLinesBrush="#DDDDDD" SelectionMode="Single" RowBackground="White" BorderBrush="#CCCCCC">
-            <DataGrid.Columns>
-                <DataGridTemplateColumn Width="36">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Odbiorca" Width="170" IsReadOnly="True" Binding="{Binding Recipient}" />
-                <DataGridTextColumn Header="Załącznik" Width="210" IsReadOnly="True" Binding="{Binding FileName}" />
-                <DataGridTemplateColumn Header="Adres" Width="260">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <TextBox Text="{Binding Address, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" Padding="3,2" Margin="2" />
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="Uwagi" Width="*">
-                    <DataGridTemplateColumn.CellTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Notes}" Foreground="{Binding NotesColor}" TextWrapping="Wrap"
-                                       VerticalAlignment="Center" Margin="4,2" />
-                        </DataTemplate>
-                    </DataGridTemplateColumn.CellTemplate>
-                </DataGridTemplateColumn>
-            </DataGrid.Columns>
-        </DataGrid>
+        <kreator:MailEditor x:Name="Edytor" />
     </DockPanel>
 </Window>

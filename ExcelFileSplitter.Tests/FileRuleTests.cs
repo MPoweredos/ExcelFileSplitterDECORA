@@ -300,4 +300,33 @@ public class FileRuleTests : IDisposable
         draft.Cached = CacheValues.Read(config);
         Assert.Null(draft.Groupings);
     }
+
+    [Fact]
+    public void Lista_do_adresow_ma_te_same_pliki_co_podzial_i_nie_czyta_cache_bez_potrzeby()
+    {
+        Cache("Id;Opiekun;Rejon", "1;Anna;DIY", "2;Jan;PROFI", "3;Ewa;INVEST", "4;Pozostała;DIY");
+        FileRule rule = Laczaca("PROFI", "PROFI", "INVEST");
+        rule.PerValue = true;
+        rule.Skip = ["Pozostała"];
+        SplitConfig config = Config(rule);
+        config.FileNameTemplate = "Raport_{value}.xlsx";
+
+        var state = new WizardState();
+        state.Load(config, null);
+        Assert.Empty(state.PlannedMailFiles());
+
+        CachedSplitColumn read = CacheValues.Read(config)!;
+        state.CurrentDraft.Cached = read;
+
+        List<MailFile> files = state.PlannedMailFiles();
+        Assert.Equal(["Anna", "Ewa", "Jan", "DIY_TOTAL", "PROFI_TOTAL"], files.Select(file => file.Recipient));
+        Assert.Equal(("Raport_PROFI_TOTAL.xlsx", 2), (files[4].Path, files[4].People));
+
+        Assert.True(CacheValues.IsCurrent(config, read));
+        config.SplitColumn = "Rejon";
+        Assert.False(CacheValues.IsCurrent(config, read));
+        config.SplitColumn = "Opiekun";
+        File.SetLastWriteTime(CacheValues.PathOf(config)!, DateTime.Now.AddMinutes(1));
+        Assert.False(CacheValues.IsCurrent(config, read));
+    }
 }

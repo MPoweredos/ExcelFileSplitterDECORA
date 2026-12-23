@@ -19,12 +19,13 @@ PowerPivot”: https://claude.ai/artifact/8Gx23B9bQN9WzNuQrT58Nm
   kilku plików), `StartSequence` (przycisk Start: przygotowanie, cache i podział za jednym razem),
   `LocalWork` (kopie dużych plików sieciowych na dysku lokalnym), `SettingsBackup` (kopie ustawień przy każdym
   podziale), `Completeness` i `SplitReport` (opcjonalna kontrola kompletności i raport z podziału), `Mail` i `EmlFile`
-  (szkice maili).
+  (szkice maili), `AddressBook` (książka adresowa z pliku CSV z Entra i podpowiedzi adresów).
 - `ExcelFileSplitter.Core/Interop` – opakowania COM: `ExcelSession`, `Com.Or`/`Com.Try`,
   `CollapsedPivots`, `ConnectionOnlyQueries`, `WorksheetTable`, `OutlookDrafts`.
 - `ExcelFileSplitter.Ui` – kreator WPF (`Wizard/`), uruchamiany jako `PodzialPlikow.exe`.
 - `%LOCALAPPDATA%\ExcelFileSplitter` – `ustawienia` (kopie ustawień, 10 na raport) i `robocze` (kopie plików
-  sieciowych, kasowane po użyciu, a pozostałe po awarii przy następnym starcie).
+  sieciowych, kasowane po użyciu, a pozostałe po awarii przy następnym starcie) oraz `ksiazka_adresowa.json`
+  (same nazwy, adresy i to, czy konto działa).
 - `ExcelFileSplitter.Tests` – xUnit; testują wszystko, co nie wymaga Excela.
 - `config*.szablon.json` – przykładowe konfiguracje; opis pól w `SplitConfig.Io.cs` (TemplateHelp).
 
@@ -70,7 +71,8 @@ wysyłając log przebiegu.
 - Kopie robocze plików sieciowych mają dane wszystkich odbiorców, więc zawsze je kasujemy. Do folderu wynikowego
   trafia z dysku lokalnego tylko plik sprawdzony albo odrzucony z `_NIE_WYSYŁAĆ`.
 - Maile powstają tylko dla plików, które w tym przebiegu przeszły weryfikację i nie zmieniły się od tamtej pory. Program
-  tworzy szkice i nigdy ich nie wysyła. Adresu nie zgaduje: nazwa odbiorcy musi się zgadzać.
+  tworzy szkice i nigdy ich nie wysyła. Adresu nie zgaduje: nazwa odbiorcy musi się zgadzać, a podpowiedź z książki
+  adresowej wybiera użytkownik.
 - Kontrola kompletności odrzuca plik, w którym nie zgadza się liczba wierszy tabeli podziału (`Wrong`). Przy pozostałych
   tabelach tylko ostrzega (`Doubts`), bo wycinek cache bywa nadzbiorem. Raport z podziału wymienia wszystkich odbiorców,
   dlatego ma własny folder `Raporty_NIE_WYSYŁAĆ`.

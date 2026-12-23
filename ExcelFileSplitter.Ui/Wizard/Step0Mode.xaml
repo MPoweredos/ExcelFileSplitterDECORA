@@ -12,7 +12,7 @@
                 <RadioButton x:Name="TrybZwykly" GroupName="Tryb" IsChecked="True"
                              Content="Zwykły plik Excela" FontWeight="SemiBold" />
                 <TextBlock Foreground="#555555" TextWrapping="Wrap" Margin="24,4,0,0"
-                           Text="Dane siedzą w komórkach arkusza albo w tabeli Excela. Podział kasuje wiersze pozostałych odbiorców i od razu zapisuje pliki - bez etapów pośrednich. Kreator ma pięć kroków." />
+                           Text="Dane siedzą w komórkach arkusza albo w tabeli Excela. Podział kasuje wiersze pozostałych odbiorców i od razu zapisuje pliki - bez etapów pośrednich. Kreator ma sześć kroków." />
             </StackPanel>
         </Border>
 

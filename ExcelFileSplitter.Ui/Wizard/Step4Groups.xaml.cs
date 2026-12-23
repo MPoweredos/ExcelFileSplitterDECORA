@@ -59,7 +59,7 @@ public partial class Step4Groups : UserControl, IWizardStep
     public async Task EnterAsync()
     {
         await ReadSheetsAsync();
-        await ReadKeysFromCacheAsync();
+        await DraftData.ReadKeysAsync(_host, _host.State.CurrentDraft);
         if (_host.State.CurrentPass.Rule is { HasCollective: true }) await FindGroupingsAsync();
 
         _filling = true;
@@ -121,31 +121,9 @@ public partial class Step4Groups : UserControl, IWizardStep
         }
     }
 
-    private bool CanFindGroupings =>
-        _host.State.Config.Mode == SplitMode.Worksheet || _host.State.CurrentDraft.Cached is not null;
+    private bool CanFindGroupings => DraftData.CanFindGroupings(_host, _host.State.CurrentDraft);
 
-    /// <summary>Szuka kolumn, według których da się łączyć odbiorców. Raz dla tych samych danych.</summary>
-    private async Task FindGroupingsAsync()
-    {
-        PassDraft draft = _host.State.CurrentDraft;
-        if (draft.Groupings is not null || !CanFindGroupings) return;
-
-        SplitConfig config = _host.State.Config;
-        IReadOnlyList<string> columns = draft.Pass.SplitColumnNames;
-        try
-        {
-            draft.Groupings = await _host.RunAsync(
-                "Szukam kolumn, według których można łączyć odbiorców",
-                (workspace, _) => config.Mode == SplitMode.Worksheet
-                    ? workspace.ReadGroupings(config.Worksheet, columns)
-                    : CacheValues.ReadGroupings(config));
-        }
-        catch (Exception exception)
-        {
-            _host.Log(new ProgressLine(ProgressKind.Warning,
-                $"nie udało się sprawdzić kolumn do plików zbiorczych: {exception.Message.Trim()}"));
-        }
-    }
+    private Task FindGroupingsAsync() => DraftData.FindGroupingsAsync(_host, _host.State.CurrentDraft);
 
     /// <summary>Wypełnia pola reguły. Wołane tylko przy _filling = true.</summary>
     private void ShowRule(FileRule rule)
@@ -298,18 +276,6 @@ public partial class Step4Groups : UserControl, IWizardStep
             }
         }
         RuleChanged();
-    }
-
-    /// <summary>Przy każdym wejściu od nowa, bo cache mógł zostać w międzyczasie przebudowany.</summary>
-    private async Task ReadKeysFromCacheAsync()
-    {
-        SplitConfig config = _host.State.Config;
-        if (config.Mode != SplitMode.PowerPivot) return;
-
-        PassDraft draft = _host.State.CurrentDraft;
-        draft.Cached = CacheValues.PathOf(config) is null
-            ? null
-            : await _host.RunAsync("Czytam odbiorców z cache", (_, reporter) => CacheValues.Read(config, reporter));
     }
 
     private void ShowSource()

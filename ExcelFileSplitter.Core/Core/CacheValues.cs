@@ -56,6 +56,12 @@ public static class CacheValues
         return File.Exists(path) ? path : null;
     }
 
+    /// <summary>Czy lista odczytana wcześniej nadal zgadza się z ustawieniami i z plikiem cache.</summary>
+    public static bool IsCurrent(SplitConfig config, CachedSplitColumn read) =>
+        PathOf(config) is { } path && File.GetLastWriteTime(path) == read.BuiltAt
+        && string.Equals(read.Table.Trim(), config.PowerPivot.SplitTable.Trim(), StringComparison.OrdinalIgnoreCase)
+        && string.Equals(read.Column.Trim(), config.SplitColumn.Trim(), StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Null = listy nie da się wziąć z cache (podział go nie używa albo nie ma w nim tej kolumny).</summary>
     public static CachedSplitColumn? Read(SplitConfig config)
     {

@@ -100,7 +100,9 @@ public static class MailAddresses
     }
 
     /// <summary>Na co spojrzeć przed wysłaniem. Pomyłka w adresie to dane jednej osoby u drugiej, więc lepiej ostrzec raz za dużo.</summary>
-    public static List<string> Notes(MailFile file, string addresses, IEnumerable<(string Recipient, string Addresses)> others)
+    /// <param name="book">Książka adresowa; pusta = nie ma z czym porównać.</param>
+    public static List<string> Notes(
+        MailFile file, string addresses, IEnumerable<(string Recipient, string Addresses)> others, AddressBook? book = null)
     {
         var notes = new List<string>();
         if (file.Doubts.Count > 0) notes.Add("może brakować wierszy, sprawdź log");
@@ -112,6 +114,16 @@ public static class MailAddresses
             .Select(other => other.Recipient)
             .ToList();
         if (shared.Count > 0) notes.Add($"ten sam adres dostanie też: {string.Join(", ", shared)}");
+
+        if (book is { Entries.Count: > 0 })
+        {
+            List<string> valid = Split(addresses).Where(IsValid).ToList();
+            List<string> unknown = valid.Where(address => book.Find(address) is null).ToList();
+            if (unknown.Count > 0) notes.Add($"nie ma w książce adresowej: {string.Join(", ", unknown)}");
+
+            List<string> disabled = valid.Where(address => book.Find(address) is { Disabled: true }).ToList();
+            if (disabled.Count > 0) notes.Add($"konto jest wyłączone: {string.Join(", ", disabled)}");
+        }
 
         if (file.Bytes > LargeAttachment) notes.Add($"załącznik ma {LocalWork.Megabytes(file.Bytes)}, serwer pocztowy może go nie przyjąć");
         return notes;
