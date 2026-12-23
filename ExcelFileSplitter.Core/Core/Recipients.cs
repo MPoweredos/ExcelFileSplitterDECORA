@@ -1,7 +1,12 @@
 namespace ExcelFileSplitter.Core;
 
+public enum FileKind { Value, Collective, Everything }
+
 public sealed record Recipient(string Name, IReadOnlyList<SplitKey> Keys, IReadOnlyList<string> SheetsToKeep)
 {
+    /// <summary>Skąd plik się wziął, gdy powstaje z reguły.</summary>
+    public FileKind Kind { get; init; } = FileKind.Value;
+
     public bool IsGroup => Keys.Count != 1 || !string.Equals(Keys[0].Display, Name, StringComparison.Ordinal);
 
     public IEnumerable<string> KeyLabels => Keys.Select(key => key.Display);
@@ -12,6 +17,27 @@ public sealed record RecipientPlan(List<Recipient> Files, List<string> Problems,
     /// <summary>Wartości, które są w danych, ale nie ma ich w żadnym pliku.</summary>
     public List<SplitKey> Unassigned { get; init; } = [];
 
+    /// <summary>Kogo w plikach zbiorczych nie ma albo jest nie tam, gdzie można by go szukać.</summary>
+    public List<string> CollectiveNotes { get; init; } = [];
+
+    /// <summary>Jakie pliki powstaną z reguły; null = żadne.</summary>
+    public string? DescribeRuleFiles()
+    {
+        if (Files.Count == 0) return null;
+
+        var parts = new List<string>();
+        int single = Files.Count(file => file.Kind == FileKind.Value);
+        if (single > 0) parts.Add($"osobne: {single}");
+
+        List<string> collective = Files.Where(file => file.Kind == FileKind.Collective).Select(Label).ToList();
+        if (collective.Count > 0) parts.Add($"zbiorcze: {collective.Count} - {string.Join(", ", collective)}");
+
+        parts.AddRange(Files.Where(file => file.Kind == FileKind.Everything).Select(file => $"ze wszystkim: {Label(file)}"));
+        return $"plików będzie {Files.Count} ({string.Join("; ", parts)})";
+
+        static string Label(Recipient file) => $"{file.Name} (wartości: {file.Keys.Count})";
+    }
+
     /// <summary>Zdanie o wartościach poza plikami; null = każda ma swój plik.</summary>
     public static string? DescribeUnassigned(IReadOnlyCollection<SplitKey> unassigned, int all) =>
         unassigned.Count == 0
@@ -21,12 +47,15 @@ public sealed record RecipientPlan(List<Recipient> Files, List<string> Problems,
 
 public static class Recipients
 {
-    public static RecipientPlan BuildPlan(SplitConfig config, IReadOnlyList<SplitKey> keysInData)
+    /// <param name="grouping">Kto należy do którego pliku zbiorczego - potrzebne, gdy reguła łączy według kolumny.</param>
+    public static RecipientPlan BuildPlan(
+        SplitConfig config, IReadOnlyList<SplitKey> keysInData, KeyGrouping? grouping = null)
     {
         var plan = new RecipientPlan([], [], []);
         Dictionary<SplitKey, SplitKey> spelling = SpellingFromData(keysInData);
 
-        if (config.Groups.Count > 0) AddGroupFiles(config, spelling, plan);
+        if (config.Rule is not null) AddRuleFiles(config, config.Rule, keysInData, grouping, plan);
+        else if (config.Groups.Count > 0) AddGroupFiles(config, spelling, plan);
         else AddKeyFiles(config, keysInData, spelling, plan);
 
         ReportValuesWithNewLine(plan);
@@ -44,6 +73,65 @@ public static class Recipients
         var spelling = new Dictionary<SplitKey, SplitKey>();
         foreach (SplitKey key in keysInData) spelling.TryAdd(key, key);
         return spelling;
+    }
+
+    private static void AddRuleFiles(
+        SplitConfig config, FileRule rule, IReadOnlyList<SplitKey> keysInData, KeyGrouping? grouping, RecipientPlan plan)
+    {
+        List<SplitKey> all = keysInData.Distinct().ToList();
+        HashSet<SplitKey> skipped = rule.SkippedKeys().ToHashSet();
+        List<SplitKey> kept = all.Where(key => !skipped.Contains(key)).ToList();
+        List<string> sheets = MergeSheets(config.SheetsToKeep, []);
+
+        List<SplitKey> skippedNotInData = skipped.Except(all).ToList();
+        if (all.Count > 0 && skippedNotInData.Count > 0)
+            plan.Warnings.Add($"wartości pomijanych w regule nie ma w danych: {SplitValueChanges.Names(skippedNotInData)}. " +
+                              "Jeśli zmieniła się ich nazwa, popraw regułę, bo pod nową nazwą trafią do plików");
+
+        if (kept.Count == 0)
+        {
+            if (all.Count > 0) plan.Problems.Add("reguła pomija wszystkie wartości z danych - nie powstałby żaden plik");
+            return;
+        }
+
+        if (rule.PerValue) plan.Files.AddRange(kept.Select(key => new Recipient(key.Display, [key], sheets)));
+
+        if (rule.HasCollective)
+        {
+            if (grouping is null)
+                plan.Problems.Add($"nie da się ustalić plików zbiorczych według kolumny '{rule.CollectiveColumn}' - nie ma jej w " +
+                                  "danych, z których powstaje lista odbiorców");
+            else
+                AddCollectiveFiles(rule, kept, grouping, sheets, plan);
+        }
+
+        if (rule.HasEverything)
+            plan.Files.Add(new Recipient(rule.EverythingName.Trim(), kept, sheets) { Kind = FileKind.Everything });
+    }
+
+    private static void AddCollectiveFiles(
+        FileRule rule, List<SplitKey> kept, KeyGrouping grouping, List<string> sheets, RecipientPlan plan)
+    {
+        plan.Files.AddRange(kept
+            .Where(key => grouping.MainValueOf(key) is not null)
+            .GroupBy(key => grouping.MainValueOf(key)!, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase)
+            .Select(group => new Recipient(rule.CollectiveNameFor(group.Key), group.ToList(), sheets) { Kind = FileKind.Collective }));
+
+        List<SplitKey> without = kept.Where(key => grouping.MainValueOf(key) is null).ToList();
+        if (without.Count > 0)
+            plan.CollectiveNotes.Add($"kolumna '{grouping.Column}' jest pusta dla: {SplitValueChanges.Names(without)} - " +
+                                     "nie ma ich w żadnym pliku zbiorczym");
+
+        const int shown = 8;
+        List<SplitKey> inMany = kept.Where(key => grouping.SharesOf(key).Count > 1).ToList();
+        if (inMany.Count > 0)
+            plan.CollectiveNotes.Add(
+                $"kolumna '{grouping.Column}' ma kilka wartości dla: " +
+                string.Join("; ", inMany.Take(shown).Select(key =>
+                    $"{key.Display} ({string.Join(", ", grouping.SharesOf(key).Select(share => $"{share.Value}: {share.Rows.Rows()}"))})")) +
+                (inMany.Count > shown ? $" i {inMany.Count - shown} inn." : "") +
+                ". Wszystkie ich dane są tylko w tym pliku zbiorczym, w którym mają najwięcej wierszy");
     }
 
     private static void AddGroupFiles(SplitConfig config, Dictionary<SplitKey, SplitKey> spelling, RecipientPlan plan)

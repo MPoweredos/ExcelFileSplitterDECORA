@@ -13,6 +13,9 @@ public sealed record CachedSplitColumn(
     string Table, string Column, List<SplitKeyCount> Keys, long RowsWithoutValue,
     List<(string Value, long Rows)> OtherSpellings, DateTime BuiltAt)
 {
+    /// <summary>Kto należy do którego pliku zbiorczego według kolumny z reguły.</summary>
+    public KeyGrouping? Grouping { get; init; }
+
     /// <summary>Wiersze tabeli podziału, które nie trafią do nikogo, choć nikt tak nie zdecydował.</summary>
     public List<string> LeftOut()
     {
@@ -61,19 +64,31 @@ public static class CacheValues
         DateTime builtAt = File.GetLastWriteTime(path);
         var counts = new Dictionary<string, long>(StringComparer.Ordinal);
         long empty = 0;
+        KeyGrouping? grouping = null;
 
         using (var reader = new StreamReader(path, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true, 1 << 16))
         {
             var records = new CsvRecordReader(reader);
-            int column = records.Next() is { } header ? IndexOf(CsvFields.Split(header), config.SplitColumn) : -1;
+            List<string> header = records.Next() is { } first ? CsvFields.Split(first) : [];
+            int column = IndexOf(header, config.SplitColumn);
             if (column < 0) return null;
+
+            int groupColumn = config.Rule is { HasCollective: true } rule ? IndexOf(header, rule.CollectiveColumn) : -1;
+            GroupingScan? scan = groupColumn < 0 ? null : new GroupingScan([header[groupColumn].Trim()], giveUpOnLongLists: false);
 
             while (records.Next() is { } record)
             {
                 string value = CsvFields.Get(record, column);
-                if (string.IsNullOrWhiteSpace(value)) empty++;
-                else counts[value] = counts.GetValueOrDefault(value) + 1;
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    empty++;
+                    continue;
+                }
+
+                counts[value] = counts.GetValueOrDefault(value) + 1;
+                scan?.Add(scan.KeyId(SplitKey.Of(value)), 0, CsvFields.Get(record, groupColumn));
             }
+            grouping = scan?.Result().Single();
         }
 
         var keys = new List<SplitKeyCount>();
@@ -94,7 +109,34 @@ public static class CacheValues
         return new CachedSplitColumn(
             config.PowerPivot.SplitTable, config.SplitColumn,
             keys.OrderBy(entry => entry.Display, StringComparer.CurrentCultureIgnoreCase).ToList(),
-            empty, others, builtAt);
+            empty, others, builtAt) { Grouping = grouping };
+    }
+
+    /// <summary>Wszystkie kolumny tabeli podziału, według których można by łączyć odbiorców. Pusto = nie ma cache.</summary>
+    public static List<KeyGrouping> ReadGroupings(SplitConfig config)
+    {
+        if (PathOf(config) is not { } path) return [];
+
+        using var reader = new StreamReader(path, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true, 1 << 16);
+        var records = new CsvRecordReader(reader);
+        List<string> header = records.Next() is { } first ? CsvFields.Split(first) : [];
+        int split = IndexOf(header, config.SplitColumn);
+        if (split < 0) return [];
+
+        var scan = new GroupingScan(header.Select(name => name.Trim()).ToList(), giveUpOnLongLists: true);
+        var ids = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        while (records.Next() is { } record)
+        {
+            List<string> fields = CsvFields.Split(record);
+            string value = split < fields.Count ? fields[split] : "";
+            if (string.IsNullOrWhiteSpace(value)) continue;
+
+            if (!ids.TryGetValue(value, out int id)) ids.Add(value, id = scan.KeyId(SplitKey.Of(value)));
+            for (int column = 0; column < Math.Min(fields.Count, header.Count); column++)
+                if (column != split) scan.Add(id, column, fields[column]);
+        }
+        return scan.Result();
     }
 
     /// <summary>To samo, ale kłopot z plikiem kończy się wpisem w logu, a nie błędem.</summary>

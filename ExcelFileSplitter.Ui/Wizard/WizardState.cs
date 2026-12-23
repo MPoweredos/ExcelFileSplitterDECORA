@@ -25,7 +25,37 @@ public sealed class PassDraft
         }
     }
 
-    public CachedSplitColumn? Cached { get; set; }
+    private CachedSplitColumn? _cached;
+
+    public CachedSplitColumn? Cached
+    {
+        get => _cached;
+        set
+        {
+            _cached = value;
+            Groupings = null;
+        }
+    }
+
+    /// <summary>Kolumny, według których da się łączyć odbiorców; null = jeszcze nie sprawdzone w tych danych.</summary>
+    public List<KeyGrouping>? Groupings { get; set; }
+
+    public KeyGrouping? GroupingBy(string column) => Groupings?.FirstOrDefault(
+        grouping => string.Equals(grouping.Column, column.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Jakie pliki powstałyby z reguły - liczone tak samo jak przy podziale.</summary>
+    public RecipientPlan Preview(SplitConfig config, FileRule rule) => Recipients.BuildPlan(
+        config.ForPass(new SplitPass
+        {
+            Name = Pass.Name,
+            SplitColumn = Pass.SplitColumn,
+            SplitColumns = Pass.SplitColumns,
+            FileNameTemplate = Pass.FileNameTemplate,
+            OutputFolder = Pass.OutputFolder,
+            Rule = rule,
+        }),
+        Keys.Select(entry => entry.Key).ToList(),
+        GroupingBy(rule.CollectiveColumn));
 
     public SplitValueChanges Changes =>
         SplitValueChanges.Between(_keysInReport.Select(entry => entry.Key), Keys.Select(entry => entry.Key));
@@ -133,6 +163,7 @@ public sealed class WizardState
             pass.Values = [];
             pass.Keys = [];
             pass.Groups = [];
+            pass.Rule = null;
         }
 
         ApplyToConfig();
@@ -173,6 +204,7 @@ public sealed class WizardState
             Config.Values = only.Values;
             Config.Keys = only.Keys;
             Config.Groups = only.Groups;
+            Config.Rule = only.Rule;
             Config.SheetsToKeep = only.SheetsToKeep;
             return;
         }
@@ -182,6 +214,7 @@ public sealed class WizardState
         Config.Values = [];
         Config.Keys = [];
         Config.Groups = [];
+        Config.Rule = null;
 
         Config.SheetsToKeep = [];
         Config.Passes = Drafts.Select(draft => draft.Pass).ToList();

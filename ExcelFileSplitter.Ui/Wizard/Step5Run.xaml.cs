@@ -195,7 +195,7 @@ public partial class Step5Run : UserControl, IWizardStep
         }
         else if (_planned == 0)
         {
-            StanGotowosci.Text = "Nie ma czego tworzyć - wróć do kroku z grupami i wskaż, dla kogo mają powstać pliki.";
+            StanGotowosci.Text = "Nie ma czego tworzyć - wróć do kroku „Kto co dostaje” i wskaż, dla kogo mają powstać pliki.";
             StanGotowosci.Foreground = Brushes.Firebrick;
         }
         else if (findings.Count == 0)

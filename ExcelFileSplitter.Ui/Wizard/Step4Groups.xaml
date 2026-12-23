@@ -23,7 +23,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0">
-            <TextBlock Style="{StaticResource NaglowekKroku}" Text="Grupy i arkusze" />
+            <TextBlock Style="{StaticResource NaglowekKroku}" Text="Kto co dostaje" />
             <TextBlock Style="{StaticResource OpisKroku}"
                        Text="Ustal, ile ma powstać plików i co ma być w każdym z nich." />
 
@@ -31,17 +31,64 @@
         </StackPanel>
 
         <StackPanel Grid.Row="1" Margin="0,0,0,12">
+            <RadioButton x:Name="TrybReguly" GroupName="Tryb" Checked="Tryb_Changed" Margin="0,0,0,4"
+                         Content="Według reguły - program ustala pliki z danych, a kto w nich dojdzie, sam dostanie plik" />
             <RadioButton x:Name="TrybNaWartosc" GroupName="Tryb" Checked="Tryb_Changed" Margin="0,0,0,4"
-                         Content="Jeden plik na każdą wartość kolumny podziału" />
+                         Content="Stała lista - osobne pliki tylko dla wybranych wartości" />
             <RadioButton x:Name="TrybGrup" GroupName="Tryb" Checked="Tryb_Changed"
-                         Content="Pliki zbiorcze - sam ustalam, które wartości trafiają do którego pliku" />
+                         Content="Ręcznie - sam ustalam, które wartości trafiają do którego pliku" />
             <TextBlock x:Name="ZrodloListy" Foreground="#555555" TextWrapping="Wrap" Margin="0,8,0,0" />
-            <TextBlock x:Name="PozaPlikami" Foreground="#8A5300" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <ScrollViewer MaxHeight="84" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
+                <TextBlock x:Name="PozaPlikami" Foreground="#8A5300" TextWrapping="Wrap" />
+            </ScrollViewer>
         </StackPanel>
 
-        <DockPanel Grid.Row="2" x:Name="PanelWartosci">
+        <Grid Grid.Row="2" x:Name="PanelReguly">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto" Margin="0,0,16,0">
+                <StackPanel>
+                    <CheckBox x:Name="RegulaOsobne" Content="Osobny plik dla każdej wartości" Click="Regula_Click" />
+
+                    <CheckBox x:Name="RegulaZbiorcze" Click="RegulaZbiorcze_Click" Margin="0,10,0,0">
+                        <TextBlock TextWrapping="Wrap" Text="Plik zbiorczy dla każdej wartości kolumny (np. rejon):" />
+                    </CheckBox>
+                    <StackPanel x:Name="PanelZbiorczych" Margin="20,4,0,0">
+                        <ComboBox x:Name="KolumnaZbiorcza" DisplayMemberPath="Label" SelectionChanged="KolumnaZbiorcza_Changed"
+                                  Padding="4,3" />
+                        <DockPanel Margin="0,6,0,0">
+                            <TextBlock Text="Nazwa" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBox x:Name="NazwaZbiorczych" Padding="4,3" TextChanged="NazwaReguly_Changed"
+                                     ToolTip="{}{value} zostanie zastąpione wartością kolumny, np. nazwą rejonu." />
+                        </DockPanel>
+                    </StackPanel>
+                    <TextBlock x:Name="UwagaZbiorcze" Foreground="#8A5300" TextWrapping="Wrap" Margin="20,4,0,0" />
+
+                    <CheckBox x:Name="RegulaWszystko" Content="Jeden plik ze wszystkim" Click="Regula_Click" Margin="0,10,0,0" />
+                    <DockPanel x:Name="PanelWszystkiego" Margin="20,4,0,0">
+                        <TextBlock Text="Nazwa" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <TextBox x:Name="NazwaWszystkiego" Padding="4,3" TextChanged="NazwaReguly_Changed" />
+                    </DockPanel>
+
+                    <TextBlock x:Name="PodgladReguly" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,12,0,0" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <DockPanel Grid.Column="1">
+                <TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4"
+                           Text="Kto trafia do plików - odznacz to, czego nie ma być w żadnym:" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto" BorderBrush="#DDDDDD" BorderThickness="1" Padding="8">
+                    <ItemsControl x:Name="ListaWartosciReguly" ItemTemplate="{StaticResource Ptaszek}" />
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
+
+        <DockPanel Grid.Row="2" x:Name="PanelWartosci" Visibility="Collapsed">
             <TextBlock DockPanel.Dock="Top" x:Name="NaglowekWartosci" FontWeight="SemiBold" Margin="0,0,0,4"
-                       Text="Dla których wartości utworzyć pliki (nic nie zaznaczone = dla wszystkich):" />
+                       Text="Dla których wartości utworzyć pliki:" />
             <ScrollViewer VerticalScrollBarVisibility="Auto" BorderBrush="#DDDDDD" BorderThickness="1" Padding="8">
                 <ItemsControl x:Name="ListaWartosci" ItemTemplate="{StaticResource Ptaszek}" />
             </ScrollViewer>

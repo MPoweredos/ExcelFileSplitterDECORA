@@ -177,6 +177,38 @@ public sealed class SplitWorkspace : IDisposable
         return SplitKeyCount.Tally(keys);
     }
 
+    /// <summary>Wszystkie kolumny danych, według których można by łączyć odbiorców w pliki zbiorcze.</summary>
+    public List<KeyGrouping> ReadGroupings(WorksheetOptions source, IReadOnlyList<string> splitColumns) =>
+        Do(() => ReadGroupingsCore(source, splitColumns));
+
+    private List<KeyGrouping> ReadGroupingsCore(WorksheetOptions source, IReadOnlyList<string> splitColumns)
+    {
+        DataRange data = WorksheetTable.Find(OpenedWorkbook, source.Table, source.Sheet, source.HeaderRow);
+        List<string[]> keyColumns = splitColumns.Select(Read).ToList();
+        if (keyColumns.Count == 0) return [];
+
+        List<string> others = data.Headers
+            .Where(header => !string.IsNullOrWhiteSpace(header) && !splitColumns.Contains(header, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        var scan = new GroupingScan(others, giveUpOnLongLists: true);
+
+        int[] keyOfRow = Enumerable.Range(0, keyColumns.Min(column => column.Length))
+            .Select(row => new SplitKey(keyColumns.Select(column => column[row])))
+            .Select(key => key.IsIncomplete ? -1 : scan.KeyId(key))
+            .ToArray();
+
+        for (int column = 0; column < others.Count; column++)
+        {
+            string[] values = Read(others[column]);
+            for (int row = 0; row < Math.Min(values.Length, keyOfRow.Length); row++)
+                if (keyOfRow[row] >= 0) scan.Add(keyOfRow[row], column, values[row]);
+        }
+        return scan.Result();
+
+        string[] Read(string column) =>
+            WorksheetTable.ReadColumn(OpenedWorkbook, data, WorksheetTable.ColumnIndexOf(data, column));
+    }
+
     public WorkbookInfo Inspect(
         SplitConfig config, IProgressReporter reporter, bool readSplitValues = true, WorkbookInfo? reuse = null) =>
         config.Mode == SplitMode.Worksheet

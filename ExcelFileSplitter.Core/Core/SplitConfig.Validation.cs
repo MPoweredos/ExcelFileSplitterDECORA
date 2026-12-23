@@ -16,10 +16,10 @@ public sealed partial class SplitConfig
     private void ValidatePasses()
     {
         if (!string.IsNullOrWhiteSpace(SplitColumn) || SplitColumns.Count > 0
-            || Values.Count > 0 || Keys.Count > 0 || Groups.Count > 0)
+            || Values.Count > 0 || Keys.Count > 0 || Groups.Count > 0 || Rule is not null)
             throw new InvalidOperationException(
                 "Ustawiona jest sekcja Passes i jednocześnie pola pojedynczego podziału " +
-                "(SplitColumn, SplitColumns, Values, Keys albo Groups) - zostaw jedno z nich. " +
+                "(SplitColumn, SplitColumns, Values, Keys, Groups albo Rule) - zostaw jedno z nich. " +
                 "Przy kilku podziałach każdy opisuje swoje kolumny i wartości u siebie.");
 
         if (Mode != SplitMode.Worksheet)
@@ -79,6 +79,7 @@ public sealed partial class SplitConfig
                 "Ustawione są jednocześnie Groups i lista pojedynczych plików (Values albo Keys) - zostaw jedno z nich.");
 
         ValidateKeyArity();
+        ValidateRule();
 
         if (Mode == SplitMode.PowerPivot) ValidatePowerPivot();
         else ValidateWorksheet();
@@ -142,6 +143,41 @@ public sealed partial class SplitConfig
                         $"({string.Join(", ", SplitColumnNames)}).");
             }
         }
+    }
+
+    private void ValidateRule()
+    {
+        if (Rule is null) return;
+
+        if (Groups.Count > 0 || Values.Count > 0 || Keys.Count > 0)
+            throw new InvalidOperationException(
+                "Ustawiona jest reguła (Rule) i jednocześnie lista plików (Values, Keys albo Groups) - zostaw jedno z nich.");
+
+        if (!Rule.PerValue && !Rule.HasCollective && !Rule.HasEverything)
+            throw new InvalidOperationException(
+                "Reguła (Rule) nie tworzy żadnego pliku - włącz PerValue albo podaj CollectiveColumn lub EverythingName.");
+
+        foreach (SplitKey key in Rule.SkippedKeys())
+            if (key.Count != SplitColumnNames.Count)
+                throw new InvalidOperationException(
+                    $"Rule: pomijana wartość [{key.Display}] ma {key.Count} części, a kolumn podziału jest " +
+                    $"{SplitColumnNames.Count} ({string.Join(", ", SplitColumnNames)}).");
+
+        if (!Rule.HasCollective) return;
+
+        if (!Rule.CollectiveName.Contains("{value}"))
+            throw new InvalidOperationException(
+                "Rule.CollectiveName musi zawierać {value} - inaczej wszystkie pliki zbiorcze miałyby tę samą nazwę.");
+
+        if (SplitColumnNames.Contains(Rule.CollectiveColumn.Trim(), StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Rule.CollectiveColumn to kolumna podziału ('{Rule.CollectiveColumn}') - pliki zbiorcze byłyby takie same " +
+                "jak osobne. Wskaż kolumnę, która łączy odbiorców, np. rejon.");
+
+        if (Mode == SplitMode.PowerPivot && !PowerPivot.UseCache)
+            throw new InvalidOperationException(
+                "Pliki zbiorcze według kolumny (Rule.CollectiveColumn) wymagają podziału z cache (PowerPivot.UseCache), bo " +
+                "program ustala z niego, kto do którego pliku należy.");
     }
 
     private void ValidatePowerPivot()

@@ -188,6 +188,7 @@ public partial class Step3Column : UserControl, IWizardStep
                 pass.Values = [];
                 pass.Keys = [];
                 pass.Groups = [];
+                pass.Rule = null;
             }
 
             _loadedColumns = columns;

@@ -40,7 +40,7 @@ public static class SplitRun
 
             WorkbookInfo info = inspect(forPass, previous);
             previous = info;
-            runs.Add(new PassRun(pass, forPass, info, Recipients.BuildPlan(forPass, info.SplitKeys)));
+            runs.Add(new PassRun(pass, forPass, info, Recipients.BuildPlan(forPass, info.SplitKeys, info.Grouping)));
         }
 
         return runs;
@@ -52,13 +52,18 @@ public static class SplitRun
     public static List<string> Warnings(IReadOnlyList<PassRun> runs) =>
         Labelled(runs, run => [.. run.Plan.Warnings, .. LeftOut(run), .. WholeTableWarnings(run)]);
 
-    /// <summary>Czyje dane nie trafią do żadnego pliku. Osobno, bo okno pokazuje to też w podsumowaniu.</summary>
+    /// <summary>Czyje dane nie trafią do żadnego pliku albo do pliku zbiorczego, w którym można by ich szukać. Osobno, bo okno pokazuje to też w podsumowaniu.</summary>
     public static List<string> LeftOut(IReadOnlyList<PassRun> runs) => Labelled(runs, LeftOut);
 
     private static List<string> LeftOut(PassRun run)
     {
         string? unassigned = RecipientPlan.DescribeUnassigned(run.Plan.Unassigned, run.Info.SplitKeys.Distinct().Count());
-        return unassigned is null ? run.Info.SplitColumnWarnings : [unassigned, .. run.Info.SplitColumnWarnings];
+        return
+        [
+            .. unassigned is null ? Array.Empty<string>() : [unassigned],
+            .. run.Plan.CollectiveNotes,
+            .. run.Info.SplitColumnWarnings,
+        ];
     }
 
     private static List<string> WholeTableWarnings(PassRun run)

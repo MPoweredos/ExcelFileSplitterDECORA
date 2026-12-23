@@ -257,8 +257,8 @@ static int RunSplit(SplitConfig config)
     if (planned == 0)
     {
         Console.Error.WriteLine(config.Mode == SplitMode.Worksheet
-            ? "Brak plików do wygenerowania - sprawdź Worksheet, SplitColumn/SplitColumns, Values/Keys albo Groups."
-            : "Brak plików do wygenerowania - sprawdź PowerPivot.SplitTable, SplitColumn, Values albo Groups.");
+            ? "Brak plików do wygenerowania - sprawdź Worksheet, SplitColumn/SplitColumns, Values/Keys, Groups albo Rule."
+            : "Brak plików do wygenerowania - sprawdź PowerPivot.SplitTable, SplitColumn, Values, Groups albo Rule.");
         return 1;
     }
 

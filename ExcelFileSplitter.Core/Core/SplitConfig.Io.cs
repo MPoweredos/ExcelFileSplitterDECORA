@@ -44,7 +44,27 @@ public sealed partial class SplitConfig
         // Komentarze (linie z //) wolno zostawić - przy wczytywaniu są pomijane.
         // =========================================================================
         //
-        // KTO DOSTAJE KTÓRE DANE - wypełnij JEDNO z dwojga, nigdy oba naraz:
+        // KTO DOSTAJE KTÓRE DANE - wypełnij najwyżej JEDNO z trojga: Rule, Values albo Groups.
+        // Gdy wszystkie są puste, powstaje osobny plik dla każdej wartości z danych.
+        //
+        //   "Rule": {
+        //     "PerValue": true,
+        //     "CollectiveColumn": "Rejon",
+        //     "CollectiveName": "{value}_TOTAL",
+        //     "EverythingName": "TOTAL",
+        //     "Skip": ["Sprzedaż pozostała"]
+        //   }
+        //       Reguła zamiast listy nazwisk: kto dojdzie w danych, sam dostanie plik i trafi do
+        //       właściwego pliku zbiorczego.
+        //       PerValue          osobny plik dla każdej wartości kolumny podziału.
+        //       CollectiveColumn  plik zbiorczy dla każdej wartości tej kolumny. Musi być w tabeli
+        //                         podziału, a w trybie PowerPivot podział musi iść z cache. Kto ma
+        //                         w niej kilka wartości, trafia w całości do tej, w której ma
+        //                         najwięcej wierszy - program wypisze takie osoby. Puste = bez.
+        //       CollectiveName    nazwa pliku zbiorczego, {value} to np. nazwa rejonu.
+        //       EverythingName    nazwa pliku z danymi wszystkich. Puste = bez takiego pliku.
+        //       Skip              wartości, które nie trafiają do żadnego pliku (także do pliku
+        //                         ze wszystkim). Przy podziale po kilku kolumnach użyj SkipKeys.
         //
         //   "Values": ["Anna Kowalska", "Piotr Nowak"]
         //       Osobny plik dla każdej wymienionej wartości kolumny podziału.
@@ -69,8 +89,8 @@ public sealed partial class SplitConfig
         //       SheetsToKeep w grupie to arkusze PONAD wspólną listę SheetsToKeep poniżej,
         //       a nie zamiast niej.
         //
-        // Grupy da się też poklikać w oknie (krok "Grupy i arkusze") - wtedy tej sekcji
-        // nie trzeba wypełniać ręcznie.
+        // Wszystko to ustawisz też w oknie (krok "Kto co dostaje") - wtedy tej sekcji nie trzeba
+        // wypełniać ręcznie.
         //
         // SEKCJE TRYBÓW: "Worksheet" i "PowerPivot". Nazywają się tak samo jak wartości
         // "Mode", więc obowiązuje Cię ta, której nazwa zgadza się z Twoim Mode - drugą

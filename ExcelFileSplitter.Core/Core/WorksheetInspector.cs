@@ -26,6 +26,7 @@ public static class WorksheetInspector
         var dataProblems = new List<string>();
         var dataTables = new List<ModelTableInfo>();
         var splitKeys = new List<SplitKey>();
+        KeyGrouping? grouping = null;
 
         DataRange? data = FindData(workbook, config, dataProblems);
 
@@ -64,7 +65,7 @@ public static class WorksheetInspector
                     "za tabelą zostało pominiętych");
 
             dataProblems.AddRange(FindDataProblems(session, workbook, config, data));
-            if (readSplitValues) splitKeys = ReadSplitKeys(workbook, config, data, dataProblems, reporter);
+            if (readSplitValues) (splitKeys, grouping) = ReadSplitKeys(workbook, config, data, dataProblems, reporter);
         }
 
         return new WorkbookInfo(
@@ -77,7 +78,7 @@ public static class WorksheetInspector
             dependencies,
             [],
             dataProblems,
-            data?.SheetName);
+            data?.SheetName) { Grouping = grouping };
     }
 
     private static DataRange? FindData(Excel.Workbook workbook, SplitConfig config, List<string> dataProblems)
@@ -130,7 +131,7 @@ public static class WorksheetInspector
         return problems;
     }
 
-    private static List<SplitKey> ReadSplitKeys(
+    private static (List<SplitKey> Keys, KeyGrouping? Grouping) ReadSplitKeys(
         Excel.Workbook workbook, SplitConfig config, DataRange data, List<string> dataProblems,
         IProgressReporter reporter)
     {
@@ -146,11 +147,14 @@ public static class WorksheetInspector
             catch (Exception ex)
             {
                 reporter.Warning($"nie udało się odczytać wartości kolumny '{column}': {ex.Message}");
-                return [];
+                return ([], null);
             }
         }
 
-        if (byColumn.Count == 0) return [];
+        if (byColumn.Count == 0) return ([], null);
+
+        string[]? groupValues = ReadCollectiveColumn(workbook, config, data, reporter);
+        GroupingScan? scan = groupValues is null ? null : new GroupingScan([config.Rule!.CollectiveColumn.Trim()], giveUpOnLongLists: false);
 
         int rows = byColumn.Min(values => values.Length);
         var keys = new List<SplitKey>();
@@ -169,6 +173,7 @@ public static class WorksheetInspector
                 continue;
             }
             if (seen.Add(key)) keys.Add(key);
+            if (row < groupValues?.Length) scan!.Add(scan.KeyId(key), 0, groupValues[row]);
         }
 
         if (incomplete > 0)
@@ -178,6 +183,22 @@ public static class WorksheetInspector
                 "WSZYSTKICH plików. Uzupełnij te komórki albo świadomie pomiń te kontrole.");
 
         keys.Sort((first, second) => string.Compare(first.Display, second.Display, StringComparison.OrdinalIgnoreCase));
-        return keys;
+        return (keys, scan?.Result().Single());
+    }
+
+    private static string[]? ReadCollectiveColumn(
+        Excel.Workbook workbook, SplitConfig config, DataRange data, IProgressReporter reporter)
+    {
+        if (config.Rule is not { HasCollective: true } rule) return null;
+
+        try
+        {
+            return WorksheetTable.ReadColumn(workbook, data, WorksheetTable.ColumnIndexOf(data, rule.CollectiveColumn.Trim()));
+        }
+        catch (Exception exception) when (!Com.SessionIsDead(exception))
+        {
+            reporter.Warning($"nie udało się odczytać kolumny plików zbiorczych '{rule.CollectiveColumn}': {exception.Message}");
+            return null;
+        }
     }
 }

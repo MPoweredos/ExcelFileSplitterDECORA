@@ -30,6 +30,8 @@ public sealed partial class SplitConfig : IKeySelection
 
     public List<RecipientGroup> Groups { get; set; } = [];
 
+    public FileRule? Rule { get; set; }
+
     public List<SplitPass> Passes { get; set; } = [];
 
     public List<string> SheetsToKeep { get; set; } = [];
