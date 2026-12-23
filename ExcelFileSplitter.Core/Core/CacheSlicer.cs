@@ -51,6 +51,14 @@ public sealed class CacheSlicer : IDisposable
         _root = Path.Combine(_cacheFolder, RootFolderName);
     }
 
+    /// <summary>Pliki cache, z których czyta podział.</summary>
+    internal static List<string> FilesOf(PowerPivotOptions options) => options.Queries
+        .Where(query => query.Cache)
+        .Select(query => query.Name)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .SelectMany(name => new[] { name + ".csv", name + ".types.csv" })
+        .ToList();
+
     public static string SplitValueFor(IEnumerable<string> values) => string.Join("\n", values);
 
     public CacheSlice Create(string splitValue)

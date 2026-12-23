@@ -9,7 +9,7 @@ public static class WorksheetInspector
         ExcelSession session, SplitConfig config, IProgressReporter reporter, bool readSplitValues = true)
     {
         return session.WithWorkbook(
-            config.WorkbookToProcess(), readOnly: true,
+            config.WorkbookToRead(reporter), readOnly: true,
             workbook => ReadOpenWorkbook(session, workbook, config, reporter, readSplitValues));
     }
 

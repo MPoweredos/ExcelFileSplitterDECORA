@@ -11,6 +11,7 @@ public sealed class WorksheetSplit : ISplitStrategy
     private readonly IReadOnlyList<SplitKey> _allSplitKeys;
 
     private string? _groupedCopyPath;
+    private string? _basePath;
 
     public WorksheetSplit(ExcelSession session, SplitConfig config, IReadOnlyList<SplitKey> allSplitKeys)
     {
@@ -24,8 +25,13 @@ public sealed class WorksheetSplit : ISplitStrategy
         WorksheetVerifier.VerifyRecipientFile(
             outputPath, _config, recipient, _allSplitKeys, evidence, reporter);
 
+    /// <summary>Plik źródłowy albo jego kopia lokalna. Ustalany raz na cały przebieg.</summary>
+    private string BasePath => _basePath ??= _config.WorkbookToProcess();
+
     public void PrepareOnce(IProgressReporter reporter)
     {
+        _basePath = _config.WorkbookToRead(reporter);
+
         string? why = WhyGroupingImpossible();
         if (why is not null)
         {
@@ -34,7 +40,7 @@ public sealed class WorksheetSplit : ISplitStrategy
         }
 
         var stopwatch = Stopwatch.StartNew();
-        string source = _config.WorkbookToProcess();
+        string source = BasePath;
         string path = Path.Combine(
             Path.GetTempPath(), $"efs-pogrupowane-{Guid.NewGuid():N}{Path.GetExtension(source)}");
 
@@ -163,7 +169,7 @@ public sealed class WorksheetSplit : ISplitStrategy
 
     public SplitEvidence? CreateRecipientWorkbook(Recipient recipient, string outputPath, IProgressReporter reporter)
     {
-        File.Copy(_groupedCopyPath ?? _config.WorkbookToProcess(), outputPath, overwrite: true);
+        File.Copy(_groupedCopyPath ?? BasePath, outputPath, overwrite: true);
         File.SetAttributes(outputPath, FileAttributes.Normal);
 
         Excel.Workbook? workbook = null;

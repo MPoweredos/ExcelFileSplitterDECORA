@@ -84,14 +84,19 @@ public static class WorkbookPreparer
             throw new InvalidOperationException("Sekcja 'Queries' jest pusta - nie ma czego przygotować.");
 
         string preparedPath = config.PreparedWorkbookPath();
+        string source = config.ReadFrom(Path.GetFullPath(config.SourceWorkbook), reporter);
         Directory.CreateDirectory(Path.GetDirectoryName(preparedPath)!);
-        File.Copy(Path.GetFullPath(config.SourceWorkbook), preparedPath, overwrite: true);
-        File.SetAttributes(preparedPath, FileAttributes.Normal);
+
+        string? place = config.Local.PlaceFor(preparedPath, source, config.LocalCopyOverMegabytes, reporter);
+        string workPath = place ?? preparedPath;
+        File.Copy(source, workPath, overwrite: true);
+        File.SetAttributes(workPath, FileAttributes.Normal);
 
         Excel.Workbook? workbook = null;
+        bool ready = false;
         try
         {
-            workbook = session.OpenWorkbook(preparedPath);
+            workbook = session.OpenWorkbook(workPath);
 
             CreateParamsSheet(workbook, config);
             reporter.Step($"Arkusz '{config.PowerPivot.ConfigSheetName}' z tabela '{config.PowerPivot.ParamsTable}'");
@@ -102,11 +107,22 @@ public static class WorkbookPreparer
                 InjectFilterIntoQuery(workbook, config, querySpec, reporter);
 
             workbook.Save();
+
+            if (place is not null)
+            {
+                ExcelSession.CloseWorkbook(workbook, save: false);
+                workbook = null;
+                LocalWork.Deliver(place, preparedPath);
+                reporter.Detail($"skoroszyt roboczy powstał na dysku lokalnym i jest już w {preparedPath}");
+            }
+
+            ready = true;
             return preparedPath;
         }
         finally
         {
             ExcelSession.CloseWorkbook(workbook, save: false);
+            if (place is not null && !ready) LocalWork.TryDeleteFile(place);
         }
     }
 

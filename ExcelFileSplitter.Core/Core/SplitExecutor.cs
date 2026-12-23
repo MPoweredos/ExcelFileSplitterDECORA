@@ -72,14 +72,24 @@ public static class SplitExecutor
 
         strategy.PrepareOnce(reporter);
 
+        using LocalOutputs? local = config.Local.OutputsFor(
+            Path.GetFullPath(config.OutputFolder), config.WorkbookToProcess(), config.LocalCopyOverMegabytes,
+            (strategy as IParallelSplitStrategy)?.FilesAtOnce ?? 1, reporter);
+        return CreateRecipientFiles(config, recipients, strategy, local, reporter, cancellation);
+    }
+
+    internal static List<SplitOutcome> CreateRecipientFiles(
+        SplitConfig config, IReadOnlyList<Recipient> recipients, ISplitStrategy strategy, LocalOutputs? local,
+        IProgressReporter reporter, CancellationToken cancellation)
+    {
         int atOnce = strategy is IParallelSplitStrategy parallel
             ? Math.Min(Math.Max(parallel.FilesAtOnce, 1), recipients.Count)
             : 1;
 
         var stopwatch = Stopwatch.StartNew();
         List<SplitOutcome> outcomes = atOnce > 1
-            ? CreateSeveralAtOnce(config, recipients, (IParallelSplitStrategy)strategy, atOnce, reporter, cancellation)
-            : CreateOneByOne(config, recipients, strategy, reporter, cancellation);
+            ? CreateSeveralAtOnce(config, recipients, (IParallelSplitStrategy)strategy, atOnce, local, reporter, cancellation)
+            : CreateOneByOne(config, recipients, strategy, local, reporter, cancellation);
 
         if (outcomes.Count > 0)
             reporter.Detail($"czas tworzenia plików: {stopwatch.Elapsed:mm\\:ss} ({outcomes.Count} plik(ów)" +
@@ -89,8 +99,8 @@ public static class SplitExecutor
     }
 
     private static List<SplitOutcome> CreateOneByOne(
-        SplitConfig config, IReadOnlyList<Recipient> recipients, ISplitStrategy strategy, IProgressReporter reporter,
-        CancellationToken cancellation)
+        SplitConfig config, IReadOnlyList<Recipient> recipients, ISplitStrategy strategy, LocalOutputs? local,
+        IProgressReporter reporter, CancellationToken cancellation)
     {
         var outcomes = new List<SplitOutcome>();
         try
@@ -103,7 +113,7 @@ public static class SplitExecutor
                     break;
                 }
 
-                outcomes.Add(CreateOne(config, recipients, i, strategy, reporter));
+                outcomes.Add(CreateOne(config, recipients, i, strategy, local, reporter));
             }
         }
         finally
@@ -121,7 +131,7 @@ public static class SplitExecutor
     /// </summary>
     private static List<SplitOutcome> CreateSeveralAtOnce(
         SplitConfig config, IReadOnlyList<Recipient> recipients, IParallelSplitStrategy strategy, int atOnce,
-        IProgressReporter reporter, CancellationToken cancellation)
+        LocalOutputs? local, IProgressReporter reporter, CancellationToken cancellation)
     {
         reporter.Step($"Tworzę po {atOnce} pliki naraz, każdy w osobnym Excelu ({DescribeMachine()}). Log pliku " +
                       "pojawia się w całości, gdy plik jest gotowy; pliki z największą liczbą wartości zaczynają się " +
@@ -151,7 +161,7 @@ public static class SplitExecutor
                     var buffer = new BufferedProgressReporter();
                     try
                     {
-                        outcomes[index] = CreateOne(config, recipients, index, strategy, buffer);
+                        outcomes[index] = CreateOne(config, recipients, index, strategy, local, buffer);
                     }
                     finally
                     {
@@ -219,11 +229,12 @@ public static class SplitExecutor
 
     private static SplitOutcome CreateOne(
         SplitConfig config, IReadOnlyList<Recipient> recipients, int index, ISplitStrategy strategy,
-        IProgressReporter reporter)
+        LocalOutputs? local, IProgressReporter reporter)
     {
         Recipient recipient = recipients[index];
-        string outputPath = config.OutputPathFor(recipient.Name);
-        string rejectedPath = RejectedPathFor(outputPath);
+        string finalPath = config.OutputPathFor(recipient.Name);
+        string rejectedPath = RejectedPathFor(finalPath);
+        string outputPath = local?.PathFor(finalPath) ?? finalPath;
         var stopwatch = Stopwatch.StartNew();
 
         if (File.Exists(rejectedPath)) TryDelete(rejectedPath, reporter);
@@ -250,7 +261,8 @@ public static class SplitExecutor
         }
 
         var outcome = new SplitOutcome(recipient, outputPath, TimeSpan.Zero, verification, error);
-        if (!outcome.Ok)
+        if (local is not null) outcome = PutInOutputFolder(outcome, finalPath, rejectedPath, local, reporter);
+        else if (!outcome.Ok)
             outcome = outcome with
             {
                 Path = File.Exists(outputPath) ? Quarantine(outputPath, rejectedPath, reporter) : "",
@@ -259,6 +271,49 @@ public static class SplitExecutor
         stopwatch.Stop();
         reporter.Detail($"razem {stopwatch.Elapsed:mm\\:ss} -> {outcome.FileName}");
         return outcome with { Duration = stopwatch.Elapsed };
+    }
+
+    /// <summary>
+    /// Przenosi plik zrobiony na dysku lokalnym do folderu wynikowego. Gdy nowy plik się nie udał, znika też ten z
+    /// poprzedniego podziału - tak samo jak wtedy, gdy pliki powstają od razu na miejscu - żeby nikt go nie wysłał
+    /// zamiast nowego.
+    /// </summary>
+    private static SplitOutcome PutInOutputFolder(
+        SplitOutcome outcome, string finalPath, string rejectedPath, LocalOutputs local, IProgressReporter reporter)
+    {
+        string made = outcome.Path;
+        bool delivered = false;
+        try
+        {
+            if (!File.Exists(made)) return outcome with { Path = "" };
+
+            var stopwatch = Stopwatch.StartNew();
+            string target = outcome.Ok ? finalPath : rejectedPath;
+            local.Deliver(made, target);
+            reporter.Detail($"przeniesienie do folderu wynikowego {stopwatch.Elapsed.Text()} " +
+                            $"({LocalWork.Megabytes(new FileInfo(made).Length)})");
+            delivered = outcome.Ok;
+            return outcome with { Path = target };
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            string problem = $"nie udało się zapisać pliku w folderze wynikowym ({exception.Message.Trim()})";
+            reporter.Warning($"{Path.GetFileName(finalPath)}: {problem}");
+            return outcome with
+            {
+                Path = "",
+                Error = outcome.Ok
+                    ? $"plik powstał i przeszedł kontrolę, ale {problem}. Sprawdź, czy ktoś nie ma go otwartego i czy folder jest " +
+                      "dostępny, i uruchom podział tylko dla niego"
+                    : outcome.Error ?? outcome.Verification?.Summary(),
+            };
+        }
+        finally
+        {
+            if (!LocalWork.TryDeleteFile(made))
+                reporter.Warning($"nie udało się skasować kopii lokalnej {made} - program skasuje ją przy zamknięciu");
+            if (!delivered && File.Exists(finalPath)) TryDelete(finalPath, reporter);
+        }
     }
 
     private static bool TryDelete(string path, IProgressReporter reporter)

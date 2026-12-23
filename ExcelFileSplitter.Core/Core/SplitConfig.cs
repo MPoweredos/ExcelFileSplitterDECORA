@@ -44,6 +44,11 @@ public sealed partial class SplitConfig : IKeySelection
 
     public bool Verify { get; set; } = true;
 
+    /// <summary>Od ilu MB raport z dysku sieciowego dostaje kopię na dysku lokalnym; 0 = nigdy.</summary>
+    public int LocalCopyOverMegabytes { get; set; } = LocalWork.DefaultMegabytes;
+
+    internal LocalWork Local { get; set; } = LocalWork.Default;
+
     [JsonIgnore]
     public IReadOnlyList<string> SplitColumnNames => ColumnNames(SplitColumns, SplitColumn);
 

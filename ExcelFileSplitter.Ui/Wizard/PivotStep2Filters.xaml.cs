@@ -51,7 +51,7 @@ public partial class PivotStep2Filters : UserControl, IWizardStep
             {
                 var read = await _host.RunAsync(
                     "Czytam tabele i powiązania z modelu danych",
-                    (workspace, reporter) => workspace.ReadModel(config.SourceWorkbook, reporter));
+                    (workspace, reporter) => workspace.ReadModel(config, reporter));
 
                 _host.State.Outline = read.Outline;
                 _facts = read.Facts;

@@ -18,6 +18,11 @@ public sealed partial class SplitConfig
         return File.Exists(preparedPath) ? preparedPath : Path.GetFullPath(SourceWorkbook);
     }
 
+    /// <summary>Skąd czytać skoroszyt, który dzielimy: z miejsca albo z kopii lokalnej, gdy jest duży i leży w sieci.</summary>
+    public string WorkbookToRead(IProgressReporter? reporter) => ReadFrom(WorkbookToProcess(), reporter);
+
+    public string ReadFrom(string path, IProgressReporter? reporter) => Local.CopyOf(path, LocalCopyOverMegabytes, reporter);
+
     internal static string SafeFileNamePart(string text) =>
         string.Join("_", text.Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries)).Trim();
 

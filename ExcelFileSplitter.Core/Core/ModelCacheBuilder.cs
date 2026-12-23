@@ -30,6 +30,7 @@ public static class ModelCacheBuilder
         Excel.Workbook? workbook = null;
         try
         {
+            // Zawsze oryginalne miejsce, nawet w sieci: zapytania mogą liczyć ścieżkę do źródeł z położenia tego pliku.
             reporter.Step($"Otwieram {config.WorkbookToProcess()}");
             workbook = session.OpenWorkbook(config.WorkbookToProcess());
 

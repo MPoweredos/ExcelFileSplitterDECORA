@@ -18,6 +18,8 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
     private readonly IReadOnlyList<ModelTableInfo> _referenceTables;
     private List<CollapsedPivot> _collapsedPivots = [];
 
+    private string? _basePath;
+    private string? _localCache;
     private string? _expandedCopyPath;
     private List<CollapsedPivot> _expandedInCopy = [];
     private CacheSlicer? _slicer;
@@ -53,11 +55,14 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
 
     private WorkerExcels Excels => _workerExcels ??= new WorkerExcels(_reuse, StartExcel, ReadMachineMemory);
 
+    /// <summary>Skoroszyt, z którego powstają pliki. Ustalany raz, żeby w połowie przebiegu nie zmienił się na inny.</summary>
+    private string BasePath => _basePath ??= _config.WorkbookToProcess();
+
     public void PrepareOnce(IProgressReporter reporter)
     {
         PrepareExcelReuse(reporter);
 
-        string path = _config.WorkbookToProcess();
+        string path = _basePath = _config.WorkbookToRead(reporter);
         try
         {
             _collapsedPivots = CollapsedPivotLayout.Find(path, _config.PowerPivot.NarrowedTables());
@@ -112,7 +117,9 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
 
         try
         {
-            _slicer = new CacheSlicer(options, options.CacheFolder);
+            _localCache = _config.Local.CopyOfFolder(
+                Path.GetFullPath(options.CacheFolder), CacheSlicer.FilesOf(options), _config.LocalCopyOverMegabytes, reporter);
+            _slicer = new CacheSlicer(options, _localCache ?? options.CacheFolder);
             reporter.Detail("cache CSV będzie cięty na odbiorców - każdy plik czyta tylko wiersze, które mogą do " +
                             "niego trafić; o zawartości pliku nadal decyduje filtr w zapytaniu, a sprawdza ją weryfikacja");
         }
@@ -127,7 +134,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
     private void PrepareExpandedCopy(IProgressReporter reporter)
     {
         const string what = "kopia z rozwiniętymi tabelami: ";
-        string source = _config.WorkbookToProcess();
+        string source = BasePath;
         string path = Path.Combine(
             Path.GetTempPath(), $"efs-rozwiniete-{Guid.NewGuid():N}{Path.GetExtension(source)}");
         var stopwatch = Stopwatch.StartNew();
@@ -205,6 +212,12 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         {
             DeleteFile(_expandedCopyPath);
             _expandedCopyPath = null;
+        }
+
+        if (_localCache is not null)
+        {
+            LocalWork.DeleteFolder(_localCache);
+            _localCache = null;
         }
     }
 
@@ -402,7 +415,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         }
 
         return (_expandedCopyPath is null ? "" : $"kopia z rozwiniętymi tabelami {Size(_expandedCopyPath)}, ") +
-               $"przygotowany skoroszyt {Size(_config.WorkbookToProcess())}, wolne miejsce: {Free(outputPath)} " +
+               $"przygotowany skoroszyt {Size(BasePath)}, wolne miejsce: {Free(outputPath)} " +
                $"na dysku plików odbiorców, {Free(Path.GetTempPath())} na dysku TEMP";
     }
 
@@ -442,7 +455,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         fromCopy = fromCopy && _expandedCopyPath is not null;
 
         var copying = Stopwatch.StartNew();
-        File.Copy(fromCopy ? _expandedCopyPath! : _config.WorkbookToProcess(), outputPath, overwrite: true);
+        File.Copy(fromCopy ? _expandedCopyPath! : BasePath, outputPath, overwrite: true);
         File.SetAttributes(outputPath, FileAttributes.Normal);
         reporter.Detail($"kopia skoroszytu {copying.Elapsed.Text()}");
 
@@ -483,7 +496,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
     {
         if (string.IsNullOrWhiteSpace(_config.PowerPivot.CacheFolder)) return null;
 
-        string cacheFolder = Path.GetFullPath(_config.PowerPivot.CacheFolder);
+        string cacheFolder = _localCache ?? Path.GetFullPath(_config.PowerPivot.CacheFolder);
         return cacheFolder.EndsWith(Path.DirectorySeparatorChar) ? cacheFolder : cacheFolder + Path.DirectorySeparatorChar;
     }
 

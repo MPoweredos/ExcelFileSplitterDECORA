@@ -78,6 +78,11 @@ public sealed partial class SplitConfig
             throw new InvalidOperationException(
                 "Ustawione są jednocześnie Groups i lista pojedynczych plików (Values albo Keys) - zostaw jedno z nich.");
 
+        if (LocalCopyOverMegabytes < 0)
+            throw new InvalidOperationException(
+                $"LocalCopyOverMegabytes nie może być ujemne - jest {LocalCopyOverMegabytes}. To rozmiar w MB, od którego raport z " +
+                "dysku sieciowego dostaje kopię na dysku lokalnym; 0 = nigdy.");
+
         ValidateKeyArity();
         ValidateRule();
 

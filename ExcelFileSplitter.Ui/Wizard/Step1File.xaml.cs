@@ -58,7 +58,7 @@ public partial class Step1File : UserControl, IWizardStep
         {
             outline = await _host.RunAsync(
                 $"Otwieram {Path.GetFileName(config.SourceWorkbook)} - przy dużym pliku potrwa to kilkanaście sekund",
-                (workspace, reporter) => workspace.OpenWorkbook(config.SourceWorkbook, reporter));
+                (workspace, reporter) => workspace.OpenWorkbook(config, reporter));
         }
         catch (Exception ex)
         {

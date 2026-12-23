@@ -259,6 +259,7 @@ public partial class MainWindow : Window, IWizardHost
             await RunAsync("Zaczynam od nowa - zamykam plik i Excela", (workspace, _) =>
             {
                 workspace.Reset();
+                LocalWork.Default.DeleteOwn();
                 return true;
             });
         }
@@ -410,7 +411,7 @@ public partial class MainWindow : Window, IWizardHost
                 $"Czytam {Path.GetFileName(config.SourceWorkbook)} według wczytanych ustawień",
                 (workspace, reporter) =>
                 {
-                    WorkbookOutline outline = workspace.OpenWorkbook(config.SourceWorkbook, reporter);
+                    WorkbookOutline outline = workspace.OpenWorkbook(config, reporter);
                     DataCandidate data = workspace.ReadData(config.Worksheet);
                     List<SplitKeyCount> keys =
                         workspace.ReadSplitKeys(config.Worksheet, config.SplitPasses()[0].SplitColumnNames);
@@ -484,6 +485,7 @@ public partial class MainWindow : Window, IWizardHost
     {
         _excel.Dispose();
         ExcelProcessRegistry.KillOwn();
+        LocalWork.Default.DeleteOwn();
     }
 
     private void CloseExcelLeftByEarlierRuns()
@@ -492,6 +494,11 @@ public partial class MainWindow : Window, IWizardHost
         if (killed > 0)
             _reporter.Warning($"zamknąłem {killed} proces(ów) Excela, które zostały po poprzednim uruchomieniu programu " +
                               "(widoczne tylko w Menedżerze zadań)");
+
+        int left = LocalWork.Default.DeleteLeftByEarlierRuns();
+        if (left > 0)
+            _reporter.Warning("nie udało się skasować kopii raportów, które zostały na tym komputerze po poprzednim " +
+                              "uruchomieniu programu - spróbuję przy następnym");
     }
 
     public sealed record StepLabel(string Text, bool Current)

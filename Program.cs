@@ -7,6 +7,7 @@ using ExcelFileSplitter.Interop;
 Console.OutputEncoding = Encoding.UTF8;
 
 int leftovers = ExcelProcessRegistry.KillLeftByEarlierRuns();
+LocalWork.Default.DeleteLeftByEarlierRuns();
 if (leftovers > 0)
     Console.WriteLine($"Zamknięto {leftovers} proces(ów) Excela, które zostały po poprzednim uruchomieniu programu.");
 
@@ -15,6 +16,7 @@ thread.SetApartmentState(ApartmentState.STA);
 thread.Start();
 thread.Join();
 ExcelProcessRegistry.KillOwn();
+LocalWork.Default.DeleteOwn();
 return Environment.ExitCode;
 
 static int RunCommand(string[] args)

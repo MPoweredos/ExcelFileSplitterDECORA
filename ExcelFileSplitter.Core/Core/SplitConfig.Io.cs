@@ -92,6 +92,14 @@ public sealed partial class SplitConfig
         // Wszystko to ustawisz też w oknie (krok "Kto co dostaje") - wtedy tej sekcji nie trzeba
         // wypełniać ręcznie.
         //
+        // RAPORT NA DYSKU SIECIOWYM - "LocalCopyOverMegabytes" (domyślnie 25):
+        //
+        //   Raport z dysku sieciowego, który ma co najmniej tyle MB, program kopiuje na dysk tego
+        //   komputera i pracuje na kopii. Pliki odbiorców też powstają lokalnie, a do OutputFolder
+        //   trafiają dopiero gotowe i sprawdzone. Kopie znikają po zamknięciu programu. 0 = nigdy.
+        //   Ustaw 0, gdy zapytania w raporcie liczą ścieżkę do źródeł z położenia pliku
+        //   (formuła CELL("filename")), a podział nie czyta z cache.
+        //
         // SEKCJE TRYBÓW: "Worksheet" i "PowerPivot". Nazywają się tak samo jak wartości
         // "Mode", więc obowiązuje Cię ta, której nazwa zgadza się z Twoim Mode - drugą
         // możesz pominąć w całości, nic z niej nie jest czytane.

@@ -10,6 +10,10 @@ public sealed class SplitWorkspace : IDisposable
     private bool _readsSheetData;
     private bool _disposed;
 
+    /// <summary>Skąd otworzyć skoroszyt. Pytamy przy każdym otwarciu, bo kopia lokalna mogła się zestarzeć.</summary>
+    private Func<IProgressReporter?, string>? _whereToOpen;
+
+    /// <summary>Plik wskazany przez użytkownika, także wtedy, gdy otwarta jest jego kopia lokalna.</summary>
     public string? WorkbookPath { get; private set; }
 
     public WorkbookOutline? Outline { get; private set; }
@@ -31,7 +35,7 @@ public sealed class SplitWorkspace : IDisposable
             if (WorkbookPath is null)
                 throw new InvalidOperationException("Skoroszyt nie jest otwarty - najpierw wskaż plik do podziału.");
 
-            _workbook = OpenSource(WorkbookPath, _readsSheetData, reporter: null);
+            _workbook = OpenSource(_whereToOpen?.Invoke(null) ?? WorkbookPath, _readsSheetData, reporter: null);
             return _workbook;
         }
     }
@@ -108,10 +112,11 @@ public sealed class SplitWorkspace : IDisposable
         }
     }
 
-    public WorkbookOutline OpenWorkbook(string path, IProgressReporter reporter, bool findDataCandidates = true) =>
-        Do(() => OpenWorkbookCore(path, reporter, findDataCandidates));
+    public WorkbookOutline OpenWorkbook(SplitConfig config, IProgressReporter reporter, bool findDataCandidates = true) =>
+        Do(() => OpenWorkbookCore(config, config.SourceWorkbook, reporter, findDataCandidates));
 
-    private WorkbookOutline OpenWorkbookCore(string path, IProgressReporter reporter, bool findDataCandidates)
+    private WorkbookOutline OpenWorkbookCore(
+        SplitConfig config, string path, IProgressReporter reporter, bool findDataCandidates)
     {
         if (!File.Exists(path))
             throw new FileNotFoundException($"Nie ma pliku '{path}'.", path);
@@ -121,7 +126,8 @@ public sealed class SplitWorkspace : IDisposable
         string fullPath = Path.GetFullPath(path);
         reporter.Step($"Otwieram {Path.GetFileName(fullPath)}");
         Session.ReportStartupProblems(reporter);
-        _workbook = OpenSource(fullPath, findDataCandidates, reporter);
+        _whereToOpen = to => config.ReadFrom(fullPath, to);
+        _workbook = OpenSource(_whereToOpen(reporter), findDataCandidates, reporter);
         _readsSheetData = findDataCandidates;
         WorkbookPath = fullPath;
 
@@ -262,16 +268,16 @@ public sealed class SplitWorkspace : IDisposable
         bool findDataCandidates = config.Mode == SplitMode.Worksheet;
 
         return config.Mode == SplitMode.Worksheet
-            ? Do(() => OpenWorkbookCore(path, reporter, findDataCandidates))
-            : RetryOnFreshExcel(() => OpenWorkbookCore(path, reporter, findDataCandidates), reporter);
+            ? Do(() => OpenWorkbookCore(config, path, reporter, findDataCandidates))
+            : RetryOnFreshExcel(() => OpenWorkbookCore(config, path, reporter, findDataCandidates), reporter);
     }
 
     /// <summary>Otwiera oryginalny raport i czyta z niego to, z czego układa się filtry.</summary>
-    public (WorkbookOutline Outline, ModelFacts Facts) ReadModel(string path, IProgressReporter reporter) =>
+    public (WorkbookOutline Outline, ModelFacts Facts) ReadModel(SplitConfig config, IProgressReporter reporter) =>
         RetryOnFreshExcel(() =>
         {
-            WorkbookOutline outline = OpenWorkbookCore(path, reporter, findDataCandidates: false);
-            return (outline, ModelFactsReader.Read(OpenedWorkbook, outline.Path, reporter));
+            WorkbookOutline outline = OpenWorkbookCore(config, config.SourceWorkbook, reporter, findDataCandidates: false);
+            return (outline, ModelFactsReader.Read(OpenedWorkbook, config.ReadFrom(outline.Path, reporter), reporter));
         }, reporter);
 
     /// <summary>
