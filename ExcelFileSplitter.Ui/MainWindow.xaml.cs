@@ -377,17 +377,12 @@ public partial class MainWindow : Window, IWizardHost
             return;
         }
 
-        LoadedConfigDialog? options = null;
-
-        if (config.Mode == SplitMode.Worksheet && !isBackup)
-        {
-            options = new LoadedConfigDialog(config, path) { Owner = this };
-            if (options.ShowDialog() != true) return;
-        }
+        var options = new LoadedConfigDialog(config, path, isBackup) { Owner = this };
+        if (options.ShowDialog() != true) return;
 
         State.Load(config, isBackup ? null : path);
-        State.SkipFileReview = options?.SkipFileReview ?? true;
-        State.SkipReadinessCheck = options?.SkipReadinessCheck ?? false;
+        State.SkipFileReview = options.SkipFileReview;
+        State.SkipReadinessCheck = options.SkipReadinessCheck;
 
         RebuildSteps(config.Mode);
         LogLines.Clear();
@@ -396,7 +391,7 @@ public partial class MainWindow : Window, IWizardHost
         if (!State.SkipFileReview)
         {
             StanPracy.Text = $"Wczytano ustawienia z {Path.GetFileName(path)} - " +
-                             "przejdź kreatorem, żeby je potwierdzić.";
+                             "przejdź kreatorem i zmień, co trzeba.";
             _index = 1;
             await ShowStepAsync();
             return;

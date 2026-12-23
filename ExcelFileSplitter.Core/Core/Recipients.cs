@@ -110,8 +110,22 @@ public static class Recipients
     }
 
     private static void AddCollectiveFiles(
-        FileRule rule, List<SplitKey> kept, KeyGrouping grouping, List<string> sheets, RecipientPlan plan)
+        FileRule rule, List<SplitKey> kept, KeyGrouping source, List<string> sheets, RecipientPlan plan)
     {
+        if (JoinProblem(rule, source) is { } problem)
+        {
+            plan.Problems.Add(problem);
+            return;
+        }
+
+        List<string> inData = source.AllValues().Select(entry => entry.Value).ToList();
+        List<string> notInData = rule.Join.SelectMany(joined => joined.Values)
+            .Where(value => !inData.Any(known => JoinedValues.Same(known, value))).ToList();
+        if (notInData.Count > 0)
+            plan.Warnings.Add($"w kolumnie '{source.Column}' nie ma już wartości, które reguła łączy w jeden plik: " +
+                              $"{string.Join(", ", notInData)}. Jeśli zmieniła się ich nazwa, popraw regułę, bo pod nową nazwą dostaną osobny plik");
+
+        KeyGrouping grouping = source.With(rule.Join);
         plan.Files.AddRange(kept
             .Where(key => grouping.MainValueOf(key) is not null)
             .GroupBy(key => grouping.MainValueOf(key)!, StringComparer.OrdinalIgnoreCase)
@@ -132,6 +146,21 @@ public static class Recipients
                     $"{key.Display} ({string.Join(", ", grouping.SharesOf(key).Select(share => $"{share.Value}: {share.Rows.Rows()}"))})")) +
                 (inMany.Count > shown ? $" i {inMany.Count - shown} inn." : "") +
                 ". Wszystkie ich dane są tylko w tym pliku zbiorczym, w którym mają najwięcej wierszy");
+    }
+
+    /// <summary>
+    /// Nazwa połączenia taka sama jak inna wartość z danych dołożyłaby tę wartość do pliku, choć nikt jej tam nie
+    /// wskazał. Wtedy nie powstaje żaden plik zbiorczy.
+    /// </summary>
+    private static string? JoinProblem(FileRule rule, KeyGrouping grouping)
+    {
+        if (rule.JoinProblem() is { } problem) return $"reguła {problem}";
+
+        foreach (JoinedValues joined in rule.Join)
+            if (!joined.Includes(joined.Name) && grouping.AllValues().Any(entry => JoinedValues.Same(entry.Value, joined.Name)))
+                return $"połączone wartości ({string.Join(", ", joined.Values)}) mają się nazywać '{joined.Name}', a to nazwa innej " +
+                       $"wartości z kolumny '{grouping.Column}'. Zmień nazwę albo dołącz do nich także tę wartość";
+        return null;
     }
 
     private static void AddGroupFiles(SplitConfig config, Dictionary<SplitKey, SplitKey> spelling, RecipientPlan plan)

@@ -53,6 +53,7 @@ public sealed partial class SplitConfig
         //     "PerValue": true,
         //     "CollectiveColumn": "Rejon",
         //     "CollectiveName": "{value}_TOTAL",
+        //     "Join": [{ "Name": "Północ i Wschód", "Values": ["Północ", "Wschód"] }],
         //     "EverythingName": "TOTAL",
         //     "Skip": ["Sprzedaż pozostała"]
         //   }
@@ -64,6 +65,9 @@ public sealed partial class SplitConfig
         //                         w niej kilka wartości, trafia w całości do tej, w której ma
         //                         najwięcej wierszy - program wypisze takie osoby. Puste = bez.
         //       CollectiveName    nazwa pliku zbiorczego, {value} to np. nazwa rejonu.
+        //       Join              wartości kolumny CollectiveColumn, które idą razem do jednego pliku.
+        //                         Name trafia do nazwy pliku w miejsce {value}. Wartości, których tu
+        //                         nie ma, mają własne pliki. Puste = każda wartość osobno.
         //       EverythingName    nazwa pliku z danymi wszystkich. Puste = bez takiego pliku.
         //       Skip              wartości, które nie trafiają do żadnego pliku (także do pliku
         //                         ze wszystkim). Przy podziale po kilku kolumnach użyj SkipKeys.

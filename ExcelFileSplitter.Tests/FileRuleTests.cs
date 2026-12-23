@@ -97,6 +97,58 @@ public class FileRuleTests : IDisposable
         Assert.DoesNotContain("Jan", note);
     }
 
+    private static FileRule Laczaca(string name, params string[] values) => new()
+    {
+        CollectiveColumn = "Rejon", PerValue = false, Join = [new JoinedValues { Name = name, Values = [.. values] }],
+    };
+
+    [Fact]
+    public void Polaczone_rejony_ida_do_jednego_pliku_a_nowy_rejon_nadal_ma_wlasny()
+    {
+        RecipientPlan plan = Recipients.BuildPlan(
+            Config(Laczaca("PROFI i INVEST", "profi", " INVEST ")), Klucze("Anna", "Ewa", "Jan", "Nowa"),
+            Rejony(("Anna", [new("DIY", 5)]), ("Ewa", [new("INVEST", 2)]), ("Jan", [new("PROFI", 7)]), ("Nowa", [new("ONLINE", 1)])));
+
+        Assert.Equal([("DIY_TOTAL", "Anna"), ("ONLINE_TOTAL", "Nowa"), ("PROFI i INVEST_TOTAL", "Ewa,Jan")], Pliki(plan));
+        Assert.Empty(plan.Problems);
+        Assert.Empty(plan.Warnings);
+        Assert.Empty(plan.CollectiveNotes);
+    }
+
+    [Fact]
+    public void Wiersze_z_polaczonych_rejonow_licza_sie_razem()
+    {
+        RecipientPlan plan = Recipients.BuildPlan(
+            Config(Laczaca("PROFI", "PROFI", "INVEST")), Klucze("Anna", "Jan"),
+            Rejony(("Anna", [new("DIY", 6), new("INVEST", 5), new("PROFI", 4)]), ("Jan", [new("INVEST", 3), new("PROFI", 1)])));
+
+        Assert.Equal([("PROFI_TOTAL", "Anna,Jan")], Pliki(plan));
+        string note = Assert.Single(plan.CollectiveNotes);
+        Assert.Contains("Anna (PROFI: 9 wierszy, DIY: 6 wierszy)", note);
+        Assert.DoesNotContain("Jan", note);
+    }
+
+    [Fact]
+    public void Nazwa_polaczenia_nie_moze_dolozyc_do_pliku_rejonu_ktorego_nikt_nie_wskazal()
+    {
+        KeyGrouping grouping = Rejony(("Anna", [new("DIY", 5)]), ("Ewa", [new("INVEST", 2)]), ("Jan", [new("PROFI", 7)]));
+
+        RecipientPlan plan = Recipients.BuildPlan(Config(Laczaca("diy", "PROFI", "INVEST")), Klucze("Anna", "Ewa", "Jan"), grouping);
+
+        Assert.Contains("nazwa innej wartości", Assert.Single(plan.Problems));
+        Assert.Empty(plan.Files);
+    }
+
+    [Fact]
+    public void Polaczony_rejon_ktorego_nie_ma_w_danych_jest_zglaszany()
+    {
+        RecipientPlan plan = Recipients.BuildPlan(
+            Config(Laczaca("PROFI", "PROFI", "INVEST")), Klucze("Jan"), Rejony(("Jan", [new("PROFI", 7)])));
+
+        Assert.Equal([("PROFI_TOTAL", "Jan")], Pliki(plan));
+        Assert.Contains("INVEST", Assert.Single(plan.Warnings));
+    }
+
     [Fact]
     public void Osoba_bez_rejonu_ma_swoj_plik_a_program_mowi_ze_nie_ma_jej_w_zbiorczym()
     {
@@ -200,13 +252,23 @@ public class FileRuleTests : IDisposable
         Refused("to kolumna podziału", new FileRule { CollectiveColumn = "opiekun" });
         Refused("wymagają podziału z cache", Pelna(), config => config.PowerPivot.UseCache = false);
         Refused("ma 2 części", new FileRule { SkipKeys = [["A", "B"]] });
+        Refused("z której kolumny", new FileRule { Join = [new JoinedValues { Name = "A", Values = ["B"] }] });
+        Refused("nie podaje nazwy pliku", Laczaca(" ", "PROFI"));
+        Refused("jakie wartości", Laczaca("PROFI", " "));
+        Refused("dwa razy", new FileRule
+        {
+            CollectiveColumn = "Rejon",
+            Join = [new JoinedValues { Name = "A", Values = ["PROFI"] }, new JoinedValues { Name = "B", Values = ["profi", "DIY"] }],
+        });
     }
 
     [Fact]
     public void Regula_przezywa_zapis_i_odczyt_ustawien()
     {
         string path = Path.Combine(_folder, "config.json");
-        Config(Pelna()).SaveTemplate(path);
+        FileRule saved = Pelna();
+        saved.Join = [new JoinedValues { Name = "PROFI", Values = ["PROFI", "INVEST"] }];
+        Config(saved).SaveTemplate(path);
 
         var state = new WizardState();
         state.Load(SplitConfig.Load(path), path);
@@ -215,6 +277,7 @@ public class FileRuleTests : IDisposable
         FileRule rule = state.Config.Rule!;
         Assert.Equal((true, "Rejon", "{value}_TOTAL", "PL_TOTAL"), (rule.PerValue, rule.CollectiveColumn, rule.CollectiveName, rule.EverythingName));
         Assert.Equal(["Pozostała"], rule.Skip);
+        Assert.Equal(["PROFI", "INVEST"], Assert.Single(rule.Join).Values);
 
         state.UseSplitColumn("Dane", "Kierownik");
         Assert.Null(state.Config.Rule);

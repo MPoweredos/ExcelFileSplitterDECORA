@@ -33,7 +33,7 @@ public interface IWizardHost
 
     void StartMode(SplitMode mode);
 
-    /// <summary>Wczytuje ustawienia z pliku i przechodzi do podsumowania, jeśli da się z nich od razu zacząć.</summary>
+    /// <summary>Wczytuje ustawienia z pliku i pyta, czy przejść do ostatniego kroku, czy najpierw coś zmienić.</summary>
     /// <param name="isBackup">To kopia zrobiona przez program, więc „Zapisz ustawienia” nie ma jej podpowiadać do nadpisania.</param>
     Task LoadSettingsAsync(string path, bool isBackup);
 

@@ -64,6 +64,45 @@
                             <TextBox x:Name="NazwaZbiorczych" Padding="4,3" TextChanged="NazwaReguly_Changed"
                                      ToolTip="{}{value} zostanie zastąpione wartością kolumny, np. nazwą rejonu." />
                         </DockPanel>
+
+                        <StackPanel x:Name="PanelLaczenia" Margin="0,10,0,0">
+                            <TextBlock TextWrapping="Wrap" Foreground="#555555" Margin="0,0,0,4"
+                                       Text="Każda wartość ma własny plik. Jeśli kilka ma być w jednym, zaznacz je i połącz:" />
+                            <ItemsControl x:Name="ListaPolaczen">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="#DDDDDD" BorderThickness="1" Padding="8,6" Margin="0,0,0,6">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Content="Rozłącz" Click="Rozlacz_Click" Tag="{Binding}"
+                                                        MinWidth="0" Padding="10,3" VerticalAlignment="Center" />
+                                                <TextBlock DockPanel.Dock="Top" Text="{Binding Text}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                                <TextBox Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Padding="4,3"
+                                                         ToolTip="Nazwa wspólnego pliku. Trafia w miejsce {value}." />
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <ItemsControl x:Name="ListaDoPolaczenia">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" Click="DoPolaczenia_Click" Margin="0,1,14,3">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Text}" />
+                                                <TextBlock Text="{Binding Note}" Foreground="#888888" Margin="5,0,0,0" />
+                                            </StackPanel>
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button x:Name="PrzyciskPolacz" Content="Połącz zaznaczone w jeden plik" Click="Polacz_Click"
+                                    HorizontalAlignment="Left" Margin="0,6,0,0" IsEnabled="False" />
+                        </StackPanel>
                     </StackPanel>
                     <TextBlock x:Name="UwagaZbiorcze" Foreground="#8A5300" TextWrapping="Wrap" Margin="20,4,0,0" />
 

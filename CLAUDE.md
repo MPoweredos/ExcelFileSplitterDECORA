@@ -52,6 +52,8 @@ wysyłając log przebiegu.
   które są już tylko w raporcie, weryfikacja nadal traktuje jako obce (`WorkbookInfo.KeysToLookFor`).
 - Plik zbiorczy bierze odbiorcę w całości, bo filtr działa po kolumnie podziału. Kto ma wiersze w kilku wartościach
   kolumny łączącej, należy tylko do tej, w której ma ich najwięcej (`KeyGrouping`), a program go wypisuje.
+  Wartości połączone w regule (`FileRule.Join`) liczą się razem. Nazwa połączenia nie może być nazwą innej wartości z
+  danych, bo dołożyłaby ją do pliku.
 - Zmiana filtrów w ustawieniach wymaga ponownego przygotowania skoroszytu roboczego. Pilnuje tego znacznik
   ustawień w nagłówku zapytania (`WorkbookPreparer.FindOutdatedQueries`).
 - Wycinek cache jest zawsze nadzbiorem tego, co zostawia filtr M. W razie wątpliwości tabela idzie w
@@ -69,7 +71,8 @@ wysyłając log przebiegu.
   trafia z dysku lokalnego tylko plik sprawdzony albo odrzucony z `_NIE_WYSYŁAĆ`.
 - Maile powstają tylko dla plików, które w tym przebiegu przeszły weryfikację i nie zmieniły się od tamtej pory. Program
   tworzy szkice i nigdy ich nie wysyła. Adresu nie zgaduje: nazwa odbiorcy musi się zgadzać.
-- Kontrola kompletności tylko ostrzega (`Doubts`), nie odrzuca pliku. Raport z podziału wymienia wszystkich odbiorców,
+- Kontrola kompletności odrzuca plik, w którym nie zgadza się liczba wierszy tabeli podziału (`Wrong`). Przy pozostałych
+  tabelach tylko ostrzega (`Doubts`), bo wycinek cache bywa nadzbiorem. Raport z podziału wymienia wszystkich odbiorców,
   dlatego ma własny folder `Raporty_NIE_WYSYŁAĆ`.
 
 ## Konwencje

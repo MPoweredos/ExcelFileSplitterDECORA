@@ -28,7 +28,7 @@
         <StackPanel x:Name="PanelOstatnich" Margin="0,20,0,0" Visibility="Collapsed">
             <TextBlock Text="Ostatnio dzielone" FontWeight="SemiBold" Margin="0,0,0,2" />
             <TextBlock Foreground="#555555" TextWrapping="Wrap" Margin="0,0,0,8"
-                       Text="Przy każdym podziale program zapisuje kopię ustawień. „Użyj” wczytuje je i przechodzi od razu do przycisku Start." />
+                       Text="Przy każdym podziale program zapisuje kopię ustawień. „Użyj” wczytuje je i pyta, czy przejść od razu do ostatniego kroku, czy najpierw coś zmienić." />
             <ItemsControl x:Name="ListaOstatnich">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>

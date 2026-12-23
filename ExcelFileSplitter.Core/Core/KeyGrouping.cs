@@ -15,6 +15,29 @@ public sealed record KeyGrouping(string Column, IReadOnlyDictionary<SplitKey, Li
     /// </summary>
     public string? MainValueOf(SplitKey key) => SharesOf(key).FirstOrDefault()?.Value;
 
+    /// <summary>
+    /// To samo po połączeniu wartości: wiersze odbiorcy z połączonych wartości liczą się razem, więc ktoś, kto ma dane w
+    /// dwóch połączonych rejonach, należy do ich wspólnego pliku.
+    /// </summary>
+    public KeyGrouping With(IReadOnlyList<JoinedValues> join) => join.Count == 0 ? this : new KeyGrouping(
+        Column,
+        Shares.ToDictionary(
+            entry => entry.Key,
+            entry => entry.Value
+                .GroupBy(share => join.FirstOrDefault(joined => joined.Includes(share.Value))?.Name.Trim() ?? share.Value, StringComparer.OrdinalIgnoreCase)
+                .Select(same => new GroupShare(same.Key, same.Sum(share => share.Rows)))
+                .OrderByDescending(share => share.Rows)
+                .ThenBy(share => share.Value, StringComparer.OrdinalIgnoreCase)
+                .ToList()));
+
+    /// <summary>Wszystkie wartości kolumny i to, ilu odbiorców należy do każdej z nich.</summary>
+    public List<(string Value, int Keys)> AllValues() => Shares.Values
+        .SelectMany(shares => shares.Select((share, index) => (share.Value, Main: index == 0)))
+        .GroupBy(entry => entry.Value, StringComparer.OrdinalIgnoreCase)
+        .Select(same => (same.Key, same.Count(entry => entry.Main)))
+        .OrderBy(entry => entry.Key, StringComparer.CurrentCultureIgnoreCase)
+        .ToList();
+
     public int ValueCount { get; } =
         Shares.Values.Where(shares => shares.Count > 0).Select(shares => shares[0].Value).Distinct(StringComparer.OrdinalIgnoreCase).Count();
 

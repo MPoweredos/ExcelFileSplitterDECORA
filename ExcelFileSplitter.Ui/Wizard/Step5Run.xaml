@@ -112,7 +112,7 @@
                         HorizontalAlignment="Right" Margin="0,0,0,8">
                 <CheckBox x:Name="PoleKompletnosc" Click="Dodatki_Click" VerticalAlignment="Center"
                           Content="Sprawdź też, czy w plikach nie brakuje wierszy"
-                          ToolTip="Porównuje liczbę wierszy w każdym pliku z danymi, z których powstał. Korzysta z liczb, które program i tak odczytuje, więc prawie nie wydłuża podziału. W raporcie z modelem danych działa przy podziale z cache." />
+                          ToolTip="Porównuje liczbę wierszy w każdym pliku z danymi, z których powstał. Gdy nie zgadza się tabela podziału, plik dostaje w nazwie _NIE_WYSYŁAĆ, a przy pozostałych tabelach program tylko ostrzega. Prawie nie wydłuża podziału. W raporcie z modelem danych działa przy podziale z cache." />
                 <CheckBox x:Name="PoleRaport" Click="Dodatki_Click" VerticalAlignment="Center" Margin="20,0,0,0"
                           Content="Zapisz raport z podziału"
                           ToolTip="Strona z podsumowaniem: kto co dostał, ile wierszy, wynik kontroli, zmiany od poprzedniego podziału i cały log. Trafia do podfolderu Raporty_NIE_WYSYŁAĆ w folderze wynikowym." />

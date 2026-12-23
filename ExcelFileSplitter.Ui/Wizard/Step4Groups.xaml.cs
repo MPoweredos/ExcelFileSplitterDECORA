@@ -19,6 +19,29 @@ public partial class Step4Groups : UserControl, IWizardStep
 
     private sealed record ColumnChoice(string Column, string Label);
 
+    /// <summary>Wartości kolumny łączącej, które idą razem do jednego pliku.</summary>
+    private readonly List<JoinRow> _joined = [];
+
+    public sealed class JoinRow(string name, List<string> values, Action changed)
+    {
+        private string _name = name;
+
+        public List<string> Values { get; } = values;
+
+        public string Text => string.Join(" + ", Values);
+
+        public string Name
+        {
+            get => _name;
+            set
+            {
+                if (_name == value) return;
+                _name = value;
+                changed();
+            }
+        }
+    }
+
     public Step4Groups(IWizardHost host)
     {
         _host = host;
@@ -132,6 +155,8 @@ public partial class Step4Groups : UserControl, IWizardStep
         NazwaZbiorczych.Text = rule.CollectiveName;
         RegulaWszystko.IsChecked = rule.HasEverything;
         NazwaWszystkiego.Text = rule.HasEverything ? rule.EverythingName : FileRule.DefaultEverythingName;
+        _joined.Clear();
+        _joined.AddRange(rule.Join.Select(joined => new JoinRow(joined.Name, [.. joined.Values], RuleChanged)));
         ShowColumns(rule.CollectiveColumn.Trim());
 
         List<PickItem> items = KeyItems(rule.SkippedKeys());
@@ -155,6 +180,41 @@ public partial class Step4Groups : UserControl, IWizardStep
         KolumnaZbiorcza.ItemsSource = columns;
         KolumnaZbiorcza.SelectedItem = columns.FirstOrDefault(
             column => string.Equals(column.Column, chosen, StringComparison.OrdinalIgnoreCase)) ?? columns.FirstOrDefault();
+        ShowJoined();
+    }
+
+    private string CollectiveColumn => (KolumnaZbiorcza.SelectedItem as ColumnChoice)?.Column ?? "";
+
+    private void ShowJoined()
+    {
+        ListaPolaczen.ItemsSource = _joined.ToList();
+        ListaDoPolaczenia.ItemsSource = (_host.State.CurrentDraft.GroupingBy(CollectiveColumn)?.AllValues() ?? [])
+            .Where(entry => !_joined.Any(row => row.Values.Any(value => string.Equals(value.Trim(), entry.Value, StringComparison.OrdinalIgnoreCase))))
+            .Select(entry => new PickItem { Text = entry.Value, Note = $"({entry.Keys})" })
+            .ToList();
+        PanelLaczenia.Visibility = ListaDoPolaczenia.Items.Count + _joined.Count > 1 || _joined.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PrzyciskPolacz.IsEnabled = false;
+    }
+
+    private void DoPolaczenia_Click(object sender, RoutedEventArgs e) => PrzyciskPolacz.IsEnabled = Chosen(ListaDoPolaczenia).Count >= 2;
+
+    private void Polacz_Click(object sender, RoutedEventArgs e)
+    {
+        List<string> values = Chosen(ListaDoPolaczenia);
+        if (values.Count < 2) return;
+
+        _joined.Add(new JoinRow(string.Join(" + ", values), values, RuleChanged));
+        ShowJoined();
+        RuleChanged();
+    }
+
+    private void Rozlacz_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not JoinRow row) return;
+
+        _joined.Remove(row);
+        ShowJoined();
+        RuleChanged();
     }
 
     private FileRule ReadRule()
@@ -162,10 +222,12 @@ public partial class Step4Groups : UserControl, IWizardStep
         var rule = new FileRule
         {
             PerValue = RegulaOsobne.IsChecked == true,
-            CollectiveColumn = RegulaZbiorcze.IsChecked == true ? (KolumnaZbiorcza.SelectedItem as ColumnChoice)?.Column ?? "" : "",
+            CollectiveColumn = RegulaZbiorcze.IsChecked == true ? CollectiveColumn : "",
             CollectiveName = NazwaZbiorczych.Text.Trim(),
             EverythingName = RegulaWszystko.IsChecked == true ? NazwaWszystkiego.Text.Trim() : "",
         };
+        if (rule.HasCollective)
+            rule.Join = _joined.Select(row => new JoinedValues { Name = row.Name.Trim(), Values = [.. row.Values] }).ToList();
         WriteKeys(SkippedKeys(), values => rule.Skip = values, keys => rule.SkipKeys = keys);
         return rule;
     }
@@ -199,7 +261,15 @@ public partial class Step4Groups : UserControl, IWizardStep
 
     private void Regula_Click(object sender, RoutedEventArgs e) => RuleChanged();
 
-    private void KolumnaZbiorcza_Changed(object sender, SelectionChangedEventArgs e) => RuleChanged();
+    private void KolumnaZbiorcza_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_filling) return;
+
+        // Inna kolumna ma inne wartości, więc wcześniejsze połączenia nic by już nie znaczyły.
+        _joined.Clear();
+        ShowJoined();
+        RuleChanged();
+    }
 
     private void NazwaReguly_Changed(object sender, TextChangedEventArgs e) => RuleChanged();
 
@@ -214,7 +284,7 @@ public partial class Step4Groups : UserControl, IWizardStep
     {
         if (RegulaZbiorcze.IsChecked == true && _host.State.CurrentDraft.Groupings is null)
         {
-            string chosen = (KolumnaZbiorcza.SelectedItem as ColumnChoice)?.Column ?? "";
+            string chosen = CollectiveColumn;
             await FindGroupingsAsync();
 
             _filling = true;
@@ -334,6 +404,7 @@ public partial class Step4Groups : UserControl, IWizardStep
                 return Refuse("Wybierz kolumnę, według której mają powstać pliki zbiorcze, albo odznacz pliki zbiorcze.");
             if (rule.HasCollective && !rule.CollectiveName.Contains("{value}"))
                 return Refuse("Nazwa plików zbiorczych musi zawierać {value} - inaczej wszystkie nazywałyby się tak samo.");
+            if (rule.JoinProblem() is { } join) return Refuse($"Reguła {join}.");
             if (RegulaWszystko.IsChecked == true && !rule.HasEverything)
                 return Refuse("Wpisz nazwę pliku ze wszystkim albo go odznacz.");
             if (!rule.PerValue && !rule.HasCollective && !rule.HasEverything)

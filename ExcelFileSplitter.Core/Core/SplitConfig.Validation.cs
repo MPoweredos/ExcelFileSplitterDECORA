@@ -168,6 +168,8 @@ public sealed partial class SplitConfig
                     $"Rule: pomijana wartość [{key.Display}] ma {key.Count} części, a kolumn podziału jest " +
                     $"{SplitColumnNames.Count} ({string.Join(", ", SplitColumnNames)}).");
 
+        if (Rule.JoinProblem() is { } join) throw new InvalidOperationException($"Reguła (Rule) {join}.");
+
         if (!Rule.HasCollective) return;
 
         if (!Rule.CollectiveName.Contains("{value}"))
