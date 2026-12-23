@@ -5,12 +5,10 @@ using Excel = Microsoft.Office.Interop.Excel;
 
 namespace ExcelFileSplitter.Core;
 
-public sealed class RefreshNotConfirmedException(string message, string summary, bool fileWasSaved)
+public sealed class RefreshNotConfirmedException(string message, string summary)
     : InvalidOperationException(message)
 {
     public string Summary { get; } = summary;
-
-    public bool FileWasSaved { get; } = fileWasSaved;
 }
 
 public sealed class PowerPivotSplit : IParallelSplitStrategy
@@ -314,7 +312,7 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
                                      (inReusedExcel
                                          ? " (ten robił już inne pliki)"
                                          : "; jeśli i wtedy się nie potwierdzi, plik dostanie _NIE_WYSYŁAĆ"));
-                    if (exception.FileWasSaved) DescribeModelInFile(outputPath, reporter);
+                    DescribeModelInFile(outputPath, reporter);
                     Excels.Close(reporter);
 
                     if (inReusedExcel) Excels.NoteProblem(reporter);
@@ -528,24 +526,8 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
                 ? OnKeptSheets(recipient, _expandedInCopy).ToList()
                 : CollapsedPivots.ExpandBeforeRefresh(workbook, OnKeptSheets(recipient, _collapsedPivots), reporter);
 
-            refreshStarted = DateTime.Now;
-
             var stopwatch = Stopwatch.StartNew();
-            session.RefreshAllAndWait(workbook, _config.PowerPivot.RefreshPivotCaches, reporter);
-
-            var checking = Stopwatch.StartNew();
-            var notRefreshed = ModelSchema.FindTablesNotRefreshed(
-                refreshStarted, ModelSchema.ReadRefreshDates(workbook),
-                _config.PowerPivot.Queries.Select(query => query.Name));
-            if (notRefreshed.Count > 0)
-                throw new RefreshNotConfirmedException(
-                    $"nie odświeżyły się tabele: {string.Join(", ", notRefreshed)} - zostałyby w nich dane sprzed podziału. " +
-                    $"Odświeżenie zaczęło się {refreshStarted:yyyy-MM-dd HH\\:mm\\:ss}. " +
-                    "Sprawdź zapytania w przygotowanym skoroszycie (edytor Power Query).",
-                    $"model zgłasza, że nie odświeżyły się tabele: {string.Join(", ", notRefreshed)}",
-                    fileWasSaved: false);
-            if (checking.Elapsed >= TimeSpan.FromSeconds(1))
-                reporter.Detail($"sprawdzenie dat odświeżenia w modelu {checking.Elapsed.Text()}");
+            refreshStarted = session.RefreshAllAndWait(workbook, _config.PowerPivot.RefreshPivotCaches, reporter).Started;
 
             CollapsedPivots.CollapseBack(workbook, expanded, reporter);
 
@@ -622,12 +604,15 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
         List<string> queries = _config.PowerPivot.Queries.Select(query => query.Name).ToList();
         if (fills is null)
         {
-            reporter.Detail("w pliku nie ma zapisu odświeżenia zapytań Power Query - nie da się sprawdzić go w pliku");
+            reporter.Warning("w pliku nie ma zapisu odświeżenia zapytań Power Query - nie da się potwierdzić, że się " +
+                             "odświeżyły; zostaje sama weryfikacja zawartości");
             return;
         }
 
         reporter.Detail("wiersze po odświeżeniu: " + string.Join(", ", queries.Select(query =>
-            fills.TryGetValue(query, out QueryFill? fill) && fill.Rows is long rows ? $"{query} {rows:N0}" : $"{query} ?")));
+            fills.TryGetValue(query, out QueryFill? fill) && fill.Rows is long rows
+                ? $"{query} {rows:N0}{ReadyAfter(fill, refreshStarted)}"
+                : $"{query} ?")));
 
         List<QueryFill> stale = QueryRefreshLog.NotRefreshed(fills, queries, refreshStarted.ToUniversalTime());
         if (stale.Count == 0) return;
@@ -641,9 +626,12 @@ public sealed class PowerPivotSplit : IParallelSplitStrategy
             "czyli dane wszystkich odbiorców. Otwórz przygotowany skoroszyt, odśwież te zapytania i sprawdź, jaki " +
             "błąd zgłasza Power Query (np. brak dostępu do plików źródłowych albo do cache CSV) i czy są " +
             "włączone w „Odśwież wszystko”.",
-            $"zapis odświeżenia zapytań w pliku jest nieaktualny ({details})",
-            fileWasSaved: true);
+            $"zapis odświeżenia zapytań w pliku jest nieaktualny ({details})");
     }
+
+    /// <summary>Kiedy tabela była gotowa. Reszta czasu odświeżenia to obliczenia i tabele przestawne.</summary>
+    private static string ReadyAfter(QueryFill fill, DateTime refreshStarted) =>
+        fill.LastFilledUtc?.ToLocalTime() - refreshStarted is { Ticks: >= 0 } after ? $" (gotowe po {after.TotalSeconds:0} s)" : "";
 
     private void ApplyHardening(Excel.Workbook workbook, IProgressReporter reporter)
     {

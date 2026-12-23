@@ -47,8 +47,8 @@ wysyłając log przebiegu.
   ustawień w nagłówku zapytania (`WorkbookPreparer.FindOutdatedQueries`).
 - Wycinek cache jest zawsze nadzbiorem tego, co zostawia filtr M. W razie wątpliwości tabela idzie w
   całości (twarde dowiązanie albo kopia).
-- Każdy plik przechodzi kontrolę odświeżenia (daty w modelu i zapis odświeżenia w DataMashup) oraz
-  weryfikację. Plik, który nie przeszedł, dostaje `_NIE_WYSYŁAĆ` albo jest kasowany.
+- Każdy plik przechodzi kontrolę odświeżenia (data każdego zapytania zapisana w DataMashup) oraz weryfikację.
+  Tak samo sprawdzamy, czy cache powstał ze świeżych danych. Model Excela dat odświeżenia nie udostępnia. Plik, który nie przeszedł, dostaje `_NIE_WYSYŁAĆ` albo jest kasowany.
 - Nieprzetworzona kopia ma dane wszystkich odbiorców: przy błędzie zawsze ją kasujemy.
 - Jeden Excel robi kilka plików tylko wtedy, gdy weryfikacja jest włączona i widzi każdą filtrowaną tabelę.
   Excel, w którym coś się nie udało, nigdy nie zostaje na następny plik, a nieudany plik powstaje od zera na

@@ -234,7 +234,7 @@ public sealed class ExcelSession : IExcelProcess
         }
     }
 
-    public void RefreshAllAndWait(Excel.Workbook workbook, bool refreshPivotCaches, IProgressReporter reporter)
+    public RefreshTimes RefreshAllAndWait(Excel.Workbook workbook, bool refreshPivotCaches, IProgressReporter reporter)
     {
         var preparing = Stopwatch.StartNew();
         int backgroundStillOn = 0;
@@ -247,7 +247,9 @@ public sealed class ExcelSession : IExcelProcess
             if (!oledb && !odbc) backgroundStillOn++;
         }
 
+        TimeSpan connections = preparing.Elapsed;
         (int missingItemsStillKept, int olapCaches) = LimitMissingItems(workbook);
+        TimeSpan pivots = preparing.Elapsed - connections;
 
         if (backgroundStillOn > 0)
             reporter.Warning($"{backgroundStillOn} połączeń zostało w trybie odświeżania w tle - zapis może " +
@@ -261,7 +263,8 @@ public sealed class ExcelSession : IExcelProcess
 
         ReleaseUnusedComObjects();
         if (preparing.Elapsed >= TimeSpan.FromSeconds(1))
-            reporter.Detail($"ustawienie połączeń i tabel przestawnych przed odświeżeniem {preparing.Elapsed.Text()}");
+            reporter.Detail($"ustawienia przed odświeżeniem {preparing.Elapsed.Text()}: połączenia {connections.Text()}, " +
+                            $"tabele przestawne {pivots.Text()}, zwalnianie pamięci {(preparing.Elapsed - connections - pivots).Text()}");
 
         DateTime started = DateTime.Now;
         var stopwatch = Stopwatch.StartNew();
@@ -290,8 +293,7 @@ public sealed class ExcelSession : IExcelProcess
         reporter.Detail($"odświeżenie: zapytania i model {queryElapsed:mm\\:ss}, " +
                         $"cache tabel przestawnych: {(refreshPivotCaches ? $"{refreshedCaches} szt. {stopwatch.Elapsed:mm\\:ss}" : "pominięte")}");
 
-        Dictionary<string, DateTime?> refreshDates = Com.Or(() => ModelSchema.ReadRefreshDates(workbook), []);
-        if (RefreshTimeline.Describe(started, finished, refreshDates) is { } timeline) reporter.Detail(timeline);
+        return new RefreshTimes(started, finished);
     }
 
     private static bool HasBackgroundQuery(Excel.WorkbookConnection connection) =>

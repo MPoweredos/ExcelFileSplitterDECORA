@@ -1,9 +1,12 @@
 namespace ExcelFileSplitter.Core;
 
+/// <summary>Kiedy ruszyło i kiedy skończyło się „Odśwież wszystko”.</summary>
+public readonly record struct RefreshTimes(DateTime Started, DateTime Finished);
+
 /// <summary>Na co poszedł czas odświeżenia: kiedy skończyły się poszczególne tabele, a ile trwało to, co po nich.</summary>
 public static class RefreshTimeline
 {
-    /// <param name="tables">Daty odświeżenia z modelu. Mają dokładność do sekundy.</param>
+    /// <param name="tables">Czas lokalny odświeżenia każdej tabeli, z zapisu Power Query w pliku.</param>
     /// <returns>Null = żadna tabela nie ma daty z tego odświeżenia.</returns>
     public static string? Describe(DateTime started, DateTime finished, IReadOnlyDictionary<string, DateTime?> tables)
     {
@@ -23,6 +26,14 @@ public static class RefreshTimeline
         return $"dane w modelu gotowe: {ready}; reszta odświeżenia (obliczenia i tabele przestawne): " +
                Seconds(finished - started - last);
     }
+
+    /// <summary>To samo z zapisu odświeżenia, który Power Query zostawia w pliku.</summary>
+    public static string? Describe(
+        RefreshTimes times, IReadOnlyDictionary<string, QueryFill> fills, IEnumerable<string> tables) =>
+        Describe(times.Started, times.Finished, tables
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(fills.ContainsKey)
+            .ToDictionary(table => table, table => fills[table].LastFilledUtc?.ToLocalTime()));
 
     private static TimeSpan Within(TimeSpan elapsed, TimeSpan whole) =>
         elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed > whole ? whole : elapsed;

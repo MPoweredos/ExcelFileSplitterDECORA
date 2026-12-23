@@ -28,6 +28,40 @@ public class RefreshTimelineTests
     }
 
     [Fact]
+    public void Czasy_z_zapisu_Power_Query_dotycza_tylko_wskazanych_tabel()
+    {
+        var fills = new Dictionary<string, QueryFill>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Zamówienia"] = new("Zamówienia", At(40).ToUniversalTime(), 510_546),
+            ["Klienci"] = new("Klienci", At(5).ToUniversalTime(), 100),
+        };
+
+        Assert.Equal(
+            "dane w modelu gotowe: Zamówienia po 40 s; reszta odświeżenia (obliczenia i tabele przestawne): 8 s",
+            RefreshTimeline.Describe(new RefreshTimes(Start, At(48)), fills, ["zamówienia", "Zamówienia", "_Miary"])!
+                .Replace("zamówienia po", "Zamówienia po"));
+    }
+
+    [Fact]
+    public void Tabela_ktora_nie_odswiezyla_sie_przy_budowaniu_cache_jest_zglaszana_z_data_swoich_danych()
+    {
+        DateTime old = Start.AddDays(-2);
+        var fills = new Dictionary<string, QueryFill>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Zamówienia"] = new("Zamówienia", old.ToUniversalTime(), 500_000),
+            ["Klienci"] = new("Klienci", At(5).ToUniversalTime(), 100),
+            ["Produkty"] = new("Produkty", null, null),
+        };
+
+        List<string> problems = ModelCacheBuilder.DescribeNotRefreshed(
+            fills, ["Klienci", "Zamówienia", "Produkty", "_Miary"], Start.ToUniversalTime(), "ze źródeł");
+
+        Assert.Equal(2, problems.Count);
+        Assert.StartsWith($"tabela 'Zamówienia' nie odświeżyła się ze źródeł - ma dane z {old:yyyy-MM-dd HH\\:mm}.", problems[0]);
+        Assert.StartsWith("tabela 'Produkty' nie odświeżyła się ze źródeł - Power Query nie zapisał daty", problems[1]);
+    }
+
+    [Fact]
     public void Tabela_ze_stara_data_nie_udaje_odswiezonej()
     {
         string text = Describe(10, ("Zamówienia", At(4)), ("_Miary", Start.AddDays(-3)), ("Bez daty", null))!;

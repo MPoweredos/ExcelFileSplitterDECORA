@@ -190,11 +190,13 @@ public class PowerPivotSplitExcelReuseTests : IDisposable
     }
 
     [Fact]
-    public void Gdy_konczy_sie_pamiec_komputera_Excel_nie_zostaje()
+    public void Gdy_konczy_sie_pamiec_komputera_nie_zostaje_tylko_Excel_ktory_trzyma_jej_duzo()
     {
-        Run(Config(filesPerExcel: 10), files: 3, machine: () => new MachineMemory(14 * Gigabyte, RunningLow: true));
+        Run(Config(filesPerExcel: 10), files: 4, machine: () => new MachineMemory(14 * Gigabyte, RunningLow: true),
+            process: (excel, file) => excel.Memory = file == "P2" ? 2 * Gigabyte : Gigabyte / 3);
 
-        Assert.Equal(["P1", "P2", "P3"], FilesByExcel());
+        Assert.Equal(["P1,P2", "P3,P4"], FilesByExcel());
+        AssertLogged("zamknij programy, których teraz nie potrzebujesz");
     }
 
     [Fact]
@@ -263,7 +265,7 @@ public class PowerPivotSplitExcelReuseTests : IDisposable
         {
             if (file != "P2") return;
             tried++;
-            throw new RefreshNotConfirmedException("nie odświeżyło się", "nie odświeżyło się", fileWasSaved: false);
+            throw new RefreshNotConfirmedException("nie odświeżyło się", "nie odświeżyło się");
         });
 
         Assert.Equal(attempts, tried);
